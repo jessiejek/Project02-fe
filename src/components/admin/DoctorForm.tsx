@@ -1,6 +1,7 @@
 "use client";
 
 import { SetPasswordButton } from "@/components/admin/SetPasswordButton";
+import { SetEmailButton } from "@/components/admin/SetEmailButton"; //JJQR - AI (Nov 24, 2026) //JJQR - END
 import { friendlyError } from "@/lib/api/friendly-error";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -178,7 +179,7 @@ export function DoctorForm({ mode, doctor }: DoctorFormProps) {
             <label htmlFor={fid("email")} className={labelStyles}>Email</label>
             <input id={fid("email")} type="email" required={mode === "create"} value={email} onChange={(e) => setEmail(e.target.value)}
               disabled={mode === "edit"} aria-describedby={mode === "edit" ? fid("email-hint") : undefined} className={inputStyles()} />
-            {mode === "edit" && <p id={fid("email-hint")} className={hintStyles}>The sign-in email can&apos;t be changed here.</p>}
+            {mode === "edit" && <p id={fid("email-hint")} className={hintStyles}>To change the sign-in email use the Change email button below.</p>}
           </div>
           {mode === "edit" && (
             <div className="space-y-xs">
@@ -264,6 +265,7 @@ export function DoctorForm({ mode, doctor }: DoctorFormProps) {
       </section>
 
       <div className="flex flex-wrap justify-end gap-sm">
+        {mode === "edit" && doctor && <SetEmailButton staffId={doctor.id} name={doctor.name || "this doctor"} currentEmail={doctor.email} />}
         {mode === "edit" && doctor && <SetPasswordButton staffId={doctor.id} name={doctor.name || "this doctor"} />}
         <Link href="/admin/doctors" className={buttonStyles("secondary")}>Cancel</Link>
         <Button type="submit" disabled={!canSave} loading={inviting}>

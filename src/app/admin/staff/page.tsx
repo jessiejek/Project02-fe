@@ -12,6 +12,7 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { hintStyles, inputStyles, labelStyles } from "@/components/ui/fieldStyles";
 import { inviteStaffMember } from "@/app/actions/inviteStaffMember";
 import { SetPasswordButton } from "@/components/admin/SetPasswordButton";
+import { SetEmailButton } from "@/components/admin/SetEmailButton"; //JJQR - AI (Nov 24, 2026) //JJQR - END
 import { revokeStaffInvite } from "@/app/actions/revokeStaffInvite";
 import { queryStaffAccounts, updateStaffAccount } from "@/lib/data/staff";
 import type { StaffMember } from "@/data/types";
@@ -103,6 +104,7 @@ export default function AdminStaffPage() {
         loading={busyId === s.id} disabled={busyId !== null && busyId !== s.id} onClick={() => revoke(s.id)}>Revoke invite</Button>
     ) : (
       <div className={full ? "flex w-full flex-col gap-sm" : "flex justify-end gap-sm"}>
+        <SetEmailButton staffId={s.id} name={s.fullName} currentEmail={s.email} className={full ? "w-full" : "px-md"} />
         <SetPasswordButton staffId={s.id} name={s.fullName} className={full ? "w-full" : "px-md"} />
         <Button variant="secondary" className={full ? "w-full" : "px-md"} loading={busyId === s.id}
           disabled={busyId !== null && busyId !== s.id} onClick={() => toggleStatus(s.id)}>
