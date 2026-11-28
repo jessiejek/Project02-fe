@@ -145,7 +145,9 @@ interface LineItemListProps {
 }
 
 function LineItemList({ items, selectedIds, onToggleSelect, onToggleSelectAll, onBulkDelete, onEdit }: LineItemListProps) {
-  const sorted = [...items].sort((a, b) => a.genericName.localeCompare(b.genericName));
+  //JJQR - AI (2026-11-29) - why: owner: "the printing on prescriptions should follow what I put first". The list used to be shown A-Z while the prescription is saved and printed in the order entered; now it shows the order entered.
+  const sorted = items;
+  //JJQR - END
   return (
     <div className="space-y-sm">
       {items.length > 0 && (

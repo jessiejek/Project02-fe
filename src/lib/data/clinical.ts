@@ -7,6 +7,7 @@
  * `_supabase` parameter is a migration vestige (callers pass `null as never`).
  */
 import { api, ApiError } from "@/lib/api/client";
+import { inEnteredOrder } from "@/lib/rx-order"; //JJQR - AI (2026-11-29) - why: keep medicines in the order entered //JJQR - END
 
 // ── consultations ──────────────────────────────────────────────────────────
 export interface ConsultationRow {
@@ -338,7 +339,7 @@ function flattenRxGroup(g: Record<string, unknown>): RxGroupRow {
   const sa = d ? (pick(d.staff_accounts) as Record<string, unknown> | null) : null;
   return {
     ...(g as unknown as RxGroupRow),
-    prescription_line_items: (g.prescription_line_items as RxItem[]) ?? [],
+    prescription_line_items: inEnteredOrder((g.prescription_line_items as RxItem[]) ?? []), //JJQR - AI (2026-11-29) - why: medicines come back in the order the doctor entered them //JJQR - END
     bookings: b
       ? {
           appointment_date: (b.appointment_date as string) ?? null,
@@ -392,7 +393,10 @@ export interface RxTemplateRow {
 }
 
 export async function queryRxTemplates(_supabase: unknown, doctorId?: string): Promise<RxTemplateRow[]> {
-  return api.get<RxTemplateRow[]>("/api/prescription-templates", { query: { doctorId } });
+  //JJQR - AI (2026-11-29) - why: a set's medicines come back in the order they were typed
+  const rows = await api.get<RxTemplateRow[]>("/api/prescription-templates", { query: { doctorId } });
+  return rows.map((r) => ({ ...r, prescription_template_items: inEnteredOrder(r.prescription_template_items) }));
+  //JJQR - END
 }
 
 export interface FavoriteMedicineRow {
