@@ -6,6 +6,7 @@ import {
   buildLabRequestHtml,
   buildMedicalCertificateHtml,
   buildPrescriptionHtml,
+  rxPages, //JJQR - AI (2026-11-29) - why: paging tests //JJQR - END
   splitDiagnosisLines,
   diagnosisRowsFromText,
   diagnosisTextFromRows,
@@ -840,15 +841,86 @@ test("GAV-14: prescription size tiers and one-page fit", () => {
   assert.equal(cls(pad([line(1), line(2), line(3)])), "form form-rx rx-roomy");
   assert.equal(cls(pad([line(1), line(2), line(3), line(4)])), "form form-rx rx-airy");
   assert.equal(cls(pad([1, 2, 3, 4, 5, 6].map((n) => line(n)))), "form form-rx");
-  assert.equal(cls(pad([1, 2, 3, 4, 5, 6, 7].map((n) => line(n)))), "form form-rx form-tall");
+  assert.equal(cls(pad([1, 2, 3, 4, 5, 6, 7].map((n) => line(n)))), "form form-rx rx-more"); //JJQR - AI (2026-11-29) - why: 7+ medicines are now separate full sheets (page 1 is marked "rx-more" = a page break follows) //JJQR - END
   const long = "TAKE ONE TABLET EVERY 8 HOURS WITH FOOD FOR COUGH AND WHEEZING, CONTINUE UNTIL THE SYMPTOMS RESOLVE COMPLETELY PLEASE";
-  assert.equal(cls(pad([1, 2, 3, 4, 5, 6].map((n) => line(n, long)))), "form form-rx form-tall", "six very long lines flow instead of running into the signature");
+  assert.equal(cls(pad([1, 2, 3, 4, 5, 6].map((n) => line(n, long)))), "form form-rx rx-more", "six very long lines go on to a 2nd sheet instead of running into the signature");
   const html = pad([line(1)]);
   assert.match(html, /\.rx-med-name\s*\{[^}]*font-size:\s*10\.5pt;\s*font-weight:\s*700/);
   assert.match(html, /\.rx-roomy \.rx-med-name, \.rx-roomy \.rx-qty \{ font-size: 13pt; \}/);
   assert.match(html, /\.dur-u\s*\{[^}]*font-size:\s*12pt;\s*font-weight:\s*700/);
   assert.match(html, /\.rx-roomy \.dur-u \{ font-size: 15pt;/);
-  assert.match(html, /\.form-tall\.form-rx \{ display: flow-root; \}/);
+  assert.ok(!/form-tall/.test(html.split("</style>")[0].split(".form-rx {")[1] ?? ""), "the old flowing form-tall rules are gone from the prescription CSS");
+});
+//JJQR - END
+
+//JJQR - AI (2026-11-29) - why: owner: "if medication is many it reaches 2 pages, 2nd page has nothing but meds, should have header and footer too". Every page of a long prescription is a full sheet.
+test("long prescription: every page repeats the letterhead, patient lines, Rx sign and the signature block", () => {
+  const med = (n) => ({ generic_name: "TESTMED" + n, dosage: "500MG", quantity: "10", instruction: "1 TAB ONCE A DAY", route: "PO", indication: "HPN" });
+  const pad = (n, d = doctor) => buildPrescriptionHtml({ origin: ORIGIN, pageSize: PAGE_A5, doctor: d, patient, age: "36", date: "November 29, 2026", items: Array.from({ length: n }, (_, i) => med(i + 1)), nextAppointment: "December 6, 2026" });
+  const count = (html, re) => (html.match(re) || []).length;
+  const sheets = (html) => count(html, /<div class="form form-rx/g);
+  const medsOn = (sheet) => count(sheet, /<tr class="rx-row">/g);
+  const splitSheets = (html) => html.split('<div class="form form-rx').slice(1);
+  // 1 page (1-6 medicines): one sheet, no "Page x of y", no page break after it
+  for (const n of [1, 3, 4, 6]) {
+    const html = pad(n);
+    assert.equal(sheets(html), 1, n + " medicines = one sheet");
+    assert.ok(!html.split("</style>")[1].includes("rx-pageno"), "no 'Page x of y' label on a one-page prescription");
+    assert.ok(!/rx-more"/.test(html.split("</style>")[1]), "no page break after the only sheet");
+  }
+  // 2 pages (7-12) and 3 pages (13-18)
+  for (const [n, pages, per] of [[7, 2, [6, 1]], [10, 2, [6, 4]], [12, 2, [6, 6]], [13, 3, [6, 6, 1]], [18, 3, [6, 6, 6]]]) {
+    const html = pad(n);
+    assert.equal(sheets(html), pages, n + " medicines = " + pages + " sheets");
+    const parts = splitSheets(html);
+    assert.deepEqual(parts.map(medsOn), per, "medicines per sheet");
+    assert.equal(parts.reduce((a, p) => a + medsOn(p), 0), n, "no medicine lost or repeated");
+    parts.forEach((p, i) => {
+      assert.equal(count(p, /class="lh-doc"/g), 1, "letterhead on sheet " + (i + 1));
+      assert.equal(count(p, /class="lh-c1"/g), 1);
+      assert.equal(count(p, /Patient's Name:/g), 1, "patient lines on sheet " + (i + 1));
+      assert.ok(p.includes(">" + patient.full_name + "<"), "patient name on sheet " + (i + 1));
+      assert.equal(count(p, /class="rx-img"/g), 1, "Rx sign on sheet " + (i + 1));
+      assert.equal(count(p, /class="rx-date"/g), 1, "date on sheet " + (i + 1));
+      assert.equal(count(p, /<thead>/g), 1, "table header on sheet " + (i + 1));
+      assert.equal(count(p, /class="rx-next"/g), 1, "Next appointment on sheet " + (i + 1));
+      assert.equal(count(p, /class="rx-sig-block"/g), 1, "signature block on sheet " + (i + 1));
+      assert.equal(count(p, /License No:/g), 1);
+      assert.equal(count(p, /PTR No:/g), 1);
+      assert.equal(count(p, /Page \d+ of \d+/g), 1, "page number on sheet " + (i + 1));
+      assert.ok(p.includes("Page " + (i + 1) + " of " + pages + "<"), "Page " + (i + 1) + " of " + pages);
+      assert.equal(/^ rx-more"/.test(p), i < pages - 1, "every sheet but the last is followed by a page break");
+    });
+    // medicines stay in order across the sheets
+    const names = [...html.matchAll(/TESTMED(\d+)/g)].map((m) => Number(m[1]));
+    assert.deepEqual(names, Array.from({ length: n }, (_, i) => i + 1));
+  }
+  // the S2 line also repeats on every page
+  const s2 = pad(8, { ...doctor, s2_number: "S2-77" });
+  assert.equal(count(s2, /S2 No:/g), 2);
+  // each sheet is the same fixed A5 layout (no flowing "form-tall")
+  assert.ok(!/form-tall/.test(pad(14).split("</style>")[1]));
+});
+
+test("rxPages: split by the same height guess; long lines make shorter pages, never an empty page, never split a medicine", () => {
+  const med = (n, ins = "1 TAB ONCE A DAY") => ({ generic_name: "TESTMED" + n, dosage: "500MG", quantity: "10", instruction: ins, route: "PO", indication: "HPN" });
+  assert.deepEqual(rxPages([]).map((p) => p.length), [0]);
+  assert.deepEqual(rxPages([med(1)]).map((p) => p.length), [1]);
+  assert.deepEqual(rxPages(Array.from({ length: 6 }, (_, i) => med(i))).map((p) => p.length), [6]);
+  assert.deepEqual(rxPages(Array.from({ length: 7 }, (_, i) => med(i))).map((p) => p.length), [6, 1]);
+  assert.deepEqual(rxPages(Array.from({ length: 19 }, (_, i) => med(i))).map((p) => p.length), [6, 6, 6, 1]);
+  const long = "TAKE ONE TABLET EVERY 8 HOURS WITH FOOD FOR COUGH AND WHEEZING, CONTINUE UNTIL THE SYMPTOMS RESOLVE COMPLETELY PLEASE";
+  const pages = rxPages(Array.from({ length: 8 }, (_, i) => med(i, long)));
+  assert.ok(pages.length >= 2 && pages.every((p) => p.length >= 1 && p.length <= 6), "long sigs: fewer per page");
+  assert.equal(pages.reduce((a, p) => a + p.length, 0), 8);
+  assert.ok(pages[0].length < 6, "six very long lines would not fit one sheet");
+});
+
+test("long prescription CSS: each sheet ends with a page break (print), a gap on screen, 'Page x of y' stays in the table's empty corner", () => {
+  const html = buildPrescriptionHtml({ origin: ORIGIN, pageSize: PAGE_A5, doctor, patient, age: "36", date: "November 29, 2026", items: Array.from({ length: 8 }, (_, i) => ({ generic_name: "M" + i, dosage: "1MG", quantity: "1" })) });
+  assert.match(html, /\.form\.form-rx\.rx-more \{ break-after: page; page-break-after: always; \}/);
+  assert.match(html, /\.form-rx \+ \.form-rx \{ margin-top: 18px; \}/);
+  assert.match(html, /\.rx-pageno \{[^}]*position: absolute;[^}]*left: 1\.15in;[^}]*top: 2\.66in;/);
 });
 //JJQR - END
 

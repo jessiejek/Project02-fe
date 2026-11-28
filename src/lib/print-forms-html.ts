@@ -906,6 +906,30 @@ export function rxLayout(items: HtmlRxLine[]): { roomy: boolean; airy: boolean; 
 }
 //JJQR - END
 
+//JJQR - AI (2026-11-29) - why: owner: "if medication is many it reaches 2 pages, 2nd page has nothing but meds, should have header and footer too". The old long prescription was ONE tall flowing form, so only page 1 had the letterhead, patient lines and signature. Now the medicines are split into pages here (same height guess as above, at most RX_ONE_PAGE_MAX per page) and every page is its own full A5 sheet: letterhead + patient lines + Rx + table header + its medicines + Next appointment + signature. One-page prescriptions are unchanged. Mirrored exactly in the desktop's ClinicFormsHtml (golden tests compare the HTML).
+const RX_PAGE_ROWS = RX_ROWS_SPACE - RX_SPARE;
+
+/** The medicines of each printed page (one entry when they all fit on one sheet; medicines never split across pages). */
+export function rxPages(items: HtmlRxLine[]): HtmlRxLine[][] {
+  if (!rxLayout(items).tall) return [items];
+  const pages: HtmlRxLine[][] = [];
+  let cur: HtmlRxLine[] = [];
+  let used = 0;
+  for (let i = 0; i < items.length; i++) {
+    const h = rxRowHeight(items[i], false);
+    if (cur.length > 0 && (cur.length >= RX_ONE_PAGE_MAX || used + h > RX_PAGE_ROWS)) {
+      pages.push(cur);
+      cur = [];
+      used = 0;
+    }
+    cur.push(items[i]);
+    used += h;
+  }
+  if (cur.length > 0) pages.push(cur);
+  return pages;
+}
+//JJQR - END
+
 //JJQR - AI (2026-11-27) - why: Dr. Allyn wants each diagnosis on its own ruled line of the medical certificate ("mu newline igka 2"). Split at print time on new lines, ";" and before every number marker after the first ("2)" / "2."), then give each item its own line; more lines than the 3 printed ones get extra ruled lines with tighter spacing so the certificate stays one page. Mirrored exactly in the desktop's ClinicFormsHtml (golden tests compare the HTML).
 const DX_MARKER = /(^|[ \t,])(?:([0-9]{1,2})[.)](?=[ \t]*[A-Za-z])|•(?=[ \t]*\S))/g; //JJQR - AI (2026-11-27) - why: "Bullets •" list style: a "•" starts a new line too //JJQR - END
 const DX_LINES = 3; // ruled lines printed on the pad
@@ -1072,15 +1096,11 @@ function diagnosisBlock(text: string | null | undefined, layout: DiagnosisLayout
 //JJQR - END
 
 export function buildPrescriptionHtml(opts: RxHtmlOpts): string {
-  //JJQR - AI (Nov 20, 2026)
-  const rows: string[] = [];
-  for (let i = 0; i < opts.items.length; i++) {
-    rows.push(rxRow(opts.items[i]));
-  }
-  //JJQR - END
-  //JJQR - AI (2026-11-26) - GAV-14 bigger print: 1-3 medicines get the roomy size, 4 get extra space, up to 6 stay on one page, anything that would run into the signature flows onto a 2nd page instead of shrinking
+  //JJQR - AI (2026-11-26) - GAV-14 bigger print: 1-3 medicines get the roomy size, 4 get extra space, up to 6 stay on one page, anything that would run into the signature goes onto the next page instead of shrinking
   const layout = rxLayout(opts.items);
-  const tall = layout.tall;
+  //JJQR - END
+  //JJQR - AI (2026-11-29) - why: every page of a long prescription is a full sheet (header + footer), see rxPages
+  const pages = rxPages(opts.items);
   //JJQR - END
   const css =
     shellCss(opts.pageSize, "148mm", "210mm") +
@@ -1256,7 +1276,6 @@ export function buildPrescriptionHtml(opts: RxHtmlOpts): string {
 .rx-roomy .cb { width: 11px; height: 11px; font-size: 10px; line-height: 10px; }
 .rx-roomy .rx-ind { font-size: 9.5pt; }
 .rx-airy .rx-row td { padding: 15px 5px 15px; }
-.form-tall.form-rx { display: flow-root; }
 /* JJQR - END */
 .rx-next {
   position: absolute;
@@ -1276,62 +1295,68 @@ export function buildPrescriptionHtml(opts: RxHtmlOpts): string {
 }
 .form-rx .sig-name { font-size: 7.5pt; height: 0.17in; line-height: 0.17in; }
 .form-rx .sig-row { font-size: 7.5pt; height: 0.17in; margin: 0; line-height: 0.17in; }
-.form-tall .rx-tbl {
-  position: relative;
-  top: auto;
-  margin: 2.58in 0 0 0.43in; /* JJQR - AI (2026-11-26) - GAV-14: same start as the one-page table (was 2.87in) JJQR - END */
+/* JJQR - AI (2026-11-29) - why: "2nd page has nothing but meds, should have header and footer too". Each page of a long prescription is its own A5 sheet (.form-rx, same fixed layout as a one-page prescription); every sheet but the last ends with a page break. "Page 1 of 2" sits in the empty corner of the table header, beside the Rx sign (only when there are 2 or more pages). */
+.rx-pageno {
+  position: absolute;
+  left: 1.15in;
+  top: 2.66in;
+  font-size: 8pt;
+  color: #555;
+  white-space: nowrap;
 }
-.form-tall .rx-next {
-  position: relative;
-  top: auto;
-  left: auto;
-  margin: 0.35in 0 0.2in 0.41in;
+.form-rx + .form-rx { margin-top: 18px; }
+@media print {
+  .form.form-rx.rx-more { break-after: page; page-break-after: always; }
 }
-.form-tall .rx-sig-block {
-  position: relative;
-  top: auto;
-  left: auto;
-  right: auto;
-  margin: 0.15in var(--pad-r) 0.2in 55%;
-}
+/* JJQR - END */
 `;
 
   const next = opts.nextAppointment ?? "";
-  const inner =
-    letterheadHtml(opts.origin) +
-    '<div class="rule-double"></div>' +
-    '<div class="rx-name"><span>Patient\'s Name:</span><span class="u grow">' +
-    e(opts.patient.full_name) +
-    "</span></div>" +
-    '<div class="rx-age"><span>Age:</span><span class="u age">' +
-    e(opts.age) +
-    "</span></div>" +
-    '<div class="rx-sex"><span>Sex:</span><span class="u sex">' +
-    e(opts.patient.sex) +
-    "</span></div>" +
-    '<div class="rx-addr"><span>Address:</span><span class="u grow">' +
-    e(opts.patient.address) +
-    "</span></div>" +
-    '<div class="rx-date"><span>Date:</span><span class="u date">' +
-    e(opts.date) +
-    "</span></div>" +
-    '<img class="rx-img" src="' + asset(opts.origin, "rx.png") + '" alt="Rx" />' +
-    '<table class="rx-tbl">' +
-      "<colgroup><col class=\"col-med\" /><col class=\"col-dur\" /><col class=\"col-ind\" /></colgroup>" +
-      "<thead><tr><td class=\"h-empty\"></td><th>DURATION</th><th>INDICATION</th></tr></thead>" +
-      "<tbody>" + rows.join("") + "</tbody>" +
-    "</table>" +
-    '<div class="rx-next"><span>Next appointment:</span><span class="u next-u">' +
-    e(next) +
-    "</span></div>" +
-    '<div class="rx-sig-block">' +
-    signatureBlock(opts.doctor) +
-    "</div>";
+  //JJQR - AI (2026-11-29) - why: one sheet per page; header and footer are built once per page so each sheet is complete
+  const sheets: string[] = [];
+  for (let p = 0; p < pages.length; p++) {
+    const rows: string[] = [];
+    for (let i = 0; i < pages[p].length; i++) {
+      rows.push(rxRow(pages[p][i]));
+    }
+    const inner =
+      letterheadHtml(opts.origin) +
+      '<div class="rule-double"></div>' +
+      '<div class="rx-name"><span>Patient\'s Name:</span><span class="u grow">' +
+      e(opts.patient.full_name) +
+      "</span></div>" +
+      '<div class="rx-age"><span>Age:</span><span class="u age">' +
+      e(opts.age) +
+      "</span></div>" +
+      '<div class="rx-sex"><span>Sex:</span><span class="u sex">' +
+      e(opts.patient.sex) +
+      "</span></div>" +
+      '<div class="rx-addr"><span>Address:</span><span class="u grow">' +
+      e(opts.patient.address) +
+      "</span></div>" +
+      '<div class="rx-date"><span>Date:</span><span class="u date">' +
+      e(opts.date) +
+      "</span></div>" +
+      '<img class="rx-img" src="' + asset(opts.origin, "rx.png") + '" alt="Rx" />' +
+      (pages.length > 1 ? '<div class="rx-pageno">Page ' + (p + 1) + " of " + pages.length + "</div>" : "") +
+      '<table class="rx-tbl">' +
+        "<colgroup><col class=\"col-med\" /><col class=\"col-dur\" /><col class=\"col-ind\" /></colgroup>" +
+        "<thead><tr><td class=\"h-empty\"></td><th>DURATION</th><th>INDICATION</th></tr></thead>" +
+        "<tbody>" + rows.join("") + "</tbody>" +
+      "</table>" +
+      '<div class="rx-next"><span>Next appointment:</span><span class="u next-u">' +
+      e(next) +
+      "</span></div>" +
+      '<div class="rx-sig-block">' +
+      signatureBlock(opts.doctor) +
+      "</div>";
+    sheets.push(
+      '<div class="form form-rx' + (p < pages.length - 1 ? " rx-more" : "") + (layout.roomy ? " rx-roomy" : layout.airy ? " rx-airy" : "") + '">' + inner + "</div>", //JJQR - AI (2026-11-26) - GAV-14 roomy / airy size class //JJQR - END
+    );
+  }
+  //JJQR - END
 
-  return (
-    "<style>" + css + "</style>" +
-    '<div class="form form-rx' + (tall ? " form-tall" : "") + (layout.roomy ? " rx-roomy" : layout.airy ? " rx-airy" : "") + '">' + inner + "</div>" //JJQR - AI (2026-11-26) - GAV-14 roomy / airy size class //JJQR - END
-  );
+  return "<style>" + css + "</style>" + sheets.join("");
 }
 
 function normLab(s: string): string {
