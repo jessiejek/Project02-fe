@@ -75,9 +75,9 @@ export function getPrintPolicy(): PrintPolicy {
 }
 
 /** The message to show when the Admin has switched this document (or all printing) off; null = go ahead. */
-export function printBlockedMessage(kind: PrintKind, label: string): string | null {
+export function printBlockedMessage(kind: PrintKind | undefined, label: string): string | null {
   if (current.mode === "off") return "Printing is turned off by the clinic.";
-  if (current.disabled.indexOf(kind) >= 0) return label + " printing is turned off by the clinic.";
+  if (kind && current.disabled.indexOf(kind) >= 0) return label + " printing is turned off by the clinic.";
   return null;
 }
 
@@ -90,6 +90,24 @@ export function withBackground(kind: PrintKind, html: string): string {
     ".write-lbl{background:transparent !important}</style>";
   return style + html;
 }
+
+//JJQR - AI (2026-12-01) - why: owner: web must print like the desktop: the first print waited for nothing, so a slow start printed the default lab list and no background. Waits only until the first load (at most 3 s); later prints use what is in memory.
+export async function ensurePrintPolicy(maxMs = 3000): Promise<void> {
+  if (typeof window === "undefined") return;
+  if (loadedAt) { void loadPrintPolicy(); return; }
+  await Promise.race([loadPrintPolicy(), new Promise<void>((r) => setTimeout(r, maxMs))]);
+}
+
+/** The background picture behind a queue slip / receipt: a full-page layer (same as the desktop's PrintBackground for documents that are not a .form sheet). */
+export function withBackgroundLayer(kind: PrintKind, html: string): string {
+  const uri = current.backgrounds[kind];
+  if (!uri) return html;
+  return (
+    '<div style="position:fixed;left:0;top:0;width:100%;height:100%;z-index:-1;background:url(' + uri +
+    ') no-repeat 0 0 / 100% 100%;-webkit-print-color-adjust:exact;print-color-adjust:exact"></div>' + html
+  );
+}
+//JJQR - END
 
 // start loading as soon as a page that can print is open, so the settings are ready by the time of the first click
 if (typeof window !== "undefined") void loadPrintPolicy();

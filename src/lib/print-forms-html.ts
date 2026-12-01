@@ -58,6 +58,7 @@ export interface McHtmlOpts {
   recommendations: string;
   purposeException: string;
   comeBackOn: string;
+  recommendationsLayout?: DiagnosisLayout; //JJQR - AI (2026-12-01) - why: "Print as" under Recommendations; not given = read from the text //JJQR - END
   diagnosisLayout?: DiagnosisLayout; //JJQR - AI (2026-11-27) - why: "Print as" under Diagnosis / Impressions; default "lines" (each on its own line) //JJQR - END
 }
 
@@ -147,10 +148,6 @@ function e(v: string | null | undefined): string {
 
 function asset(origin: string, file: string): string {
   return e(origin) + "/forms/" + file;
-}
-
-function flat(v: string | null | undefined): string {
-  return e((v ?? "").replace(/\s+/g, " ").trim());
 }
 
 function rxMcSigName(doctor: HtmlDoctor): string {
@@ -416,12 +413,28 @@ function titleOpts(sex: string | null | undefined): string {
 
 export function buildMedicalCertificateHtml(opts: McHtmlOpts): string {
   const exceptionText = opts.purposeException.trim();
-  const purposeBlock = exceptionText
-    ? '<div class="mc-purpose"><div class="write-lines"><div class="wl"></div><div class="wl"></div><div class="wl"></div></div>' +
-      '<div class="write-text">' +
-      e(exceptionText) +
-      "</div></div>"
-    : "";
+  //JJQR - AI (2026-12-01) - why: the desktop already pushed the lines down for a long address / "examined in" (they overprinted the next line on the web); same rule here so both print the same
+  const extraRows = (text: string, perRow: number): number => (text.length <= perRow ? 0 : 1);
+  const resLong = opts.address.trim().length > 78;
+  const examLong = opts.examinedAt.trim().length > 150;
+  const shiftRes = extraRows(opts.address.trim(), 50) * 160;
+  const shiftAll = shiftRes + extraRows(opts.examinedAt.trim(), 44) * 160;
+  const inch = (mils: number): string => (mils / 1000).toFixed(2) + "in";
+  let longCss = "";
+  if (shiftAll > 0 || resLong || examLong) {
+    longCss =
+      "\n.form-mc .mc-residing, .form-mc .mc-exam { align-items: baseline; }" +
+      "\n.form-mc .mc-residing .u, .form-mc .mc-exam .u { display: block; white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }" +
+      (resLong ? "\n.form-mc .mc-residing { font-size: 7.5pt; }" : "") +
+      (examLong ? "\n.form-mc .mc-exam { font-size: 7.5pt; }" : "") +
+      "\n.form-mc .mc-exam { top: calc(3.42in + " + inch(shiftRes) + "); }" +
+      "\n.form-mc .mc-on { top: calc(3.66in + " + inch(shiftAll) + "); }" +
+      "\n.form-mc .mc-diag { top: calc(4.17in + " + inch(shiftAll) + "); }" +
+      "\n.form-mc .mc-rec { top: calc(5.10in + " + inch(shiftAll) + "); }" +
+      "\n.form-mc .mc-disc { top: calc(5.90in + " + inch(shiftAll) + "); }";
+  }
+  const { sheets, purpose } = mcSheets(opts, shiftAll, exceptionText);
+  //JJQR - END
   const css =
     shellCss(opts.pageSize, "148mm", "210mm") +
     a5LetterheadCss("1.62in") +
@@ -605,15 +618,36 @@ export function buildMedicalCertificateHtml(opts: McHtmlOpts): string {
 
 .form-mc .ln { width: auto; }
 /* JJQR - AI (2026-11-27) - why: the diagnosis block can get extra ruled lines (tighter spacing, still one page); defaults = the 3 printed lines */
-.mc-diag .wl { height: var(--dx-lh, 0.23in); }
-.mc-diag .write-text { line-height: var(--dx-lh, 0.23in); height: var(--dx-h, 0.69in); font-size: var(--dx-fs, 9pt); }
-.mc-diag .write-lbl { height: var(--dx-lh, 0.23in); line-height: var(--dx-lh, 0.23in); font-size: var(--dx-fs, 9pt); }
+.mc-diag .wl, .mc-rec .wl { height: var(--dx-lh, 0.23in); }
+.mc-diag .write-text, .mc-rec .write-text { line-height: var(--dx-lh, 0.23in); height: var(--dx-h, 0.69in); font-size: var(--dx-fs, 9pt); }
+.mc-diag .write-lbl, .mc-rec .write-lbl { height: var(--dx-lh, 0.23in); line-height: var(--dx-lh, 0.23in); font-size: var(--dx-fs, 9pt); }
+/* JJQR - END */
+/* JJQR - AI (2026-12-01) - why: a long certificate continues on page 2, 3 ... each a full sheet; a long "except" gets its own lines */
+.mc-plong { max-height: none; line-height: var(--dx-lh); font-size: var(--dx-fs); }
+.mc-plong .wl { height: var(--dx-lh); }
+.mc-purpose.mc-plong .write-text { max-height: none; line-height: var(--dx-lh); font-size: var(--dx-fs); }
+.mc-pageno {
+  position: absolute;
+  top: 2.36in;
+  left: var(--pad-l);
+  font-size: 8pt;
+  color: #555;
+  white-space: nowrap;
+}
+.form-mc + .form-mc { margin-top: 18px; }
+@media print {
+  .form.form-mc.mc-more { break-after: page; page-break-after: always; }
+}
 /* JJQR - END */`; //JJQR - AI (Nov 23, 2026) - every pinned line used width:100% inside the left/right margins, so its underline ran past the right margin to the page edge. Let it fill only the margin box (the desktop already did; keeps both prints identical) //JJQR - END
 
+  const out: string[] = [];
+  for (let p = 0; p < sheets.length; p++) {
+    const sheet = sheets[p];
   const inner =
     letterheadHtml(opts.origin) +
     '<div class="rule-double"></div>' +
     '<div class="mc-title">MEDICAL CERTIFICATE</div>' +
+    (sheets.length > 1 ? '<div class="mc-pageno">Page ' + (p + 1) + " of " + sheets.length + "</div>" : "") +
     '<div class="mc-date">Date: <span class="u">' + e(opts.issueDate) + "</span></div>" +
     '<div class="mc-to">To whom it may concern,</div>' +
     '<div class="mc-certify ln"><span>This is to certify that ' +
@@ -632,15 +666,11 @@ export function buildMedicalCertificateHtml(opts: McHtmlOpts): string {
     '</span><span>until</span><span class="u grow">' +
     e(opts.examTo) +
     "</span><span>.</span></div>" +
-    diagnosisBlock(opts.diagnosis, opts.diagnosisLayout ?? "lines") + //JJQR - AI (2026-11-27) - why: one diagnosis per ruled line (was flat(opts.diagnosis), which ran "1) ...;2) ..." together) //JJQR - END
-    '<div class="write mc-rec"><div class="write-lines"><div class="wl"></div><div class="wl"></div><div class="wl"></div></div>' +
-    '<div class="write-text">' +
-    '<span class="write-lbl">Recommendations:</span>' +
-    flat(opts.recommendations) +
-    "</div></div>" +
-    '<div class="mc-disc">' +
+    sheet.dx +
+    sheet.rec +
+    '<div class="mc-disc"' + (sheet.discTop === null ? "" : ' style="top:' + dxInches(sheet.discTop) + '"') + ">" +
     '<div class="mc-boiler">This certificate is issued upon the request for whatever purpose it may serve except</div>' +
-    purposeBlock +
+    purpose +
     '<div class="mc-boiler2">and may not be used for medico-legal purposes.</div>' +
     "</div>" +
     '<div class="mc-back"><div>Please come back on:</div><span class="u back-u">' +
@@ -650,7 +680,9 @@ export function buildMedicalCertificateHtml(opts: McHtmlOpts): string {
     signatureBlock(opts.doctor) +
     "</div>";
 
-  return "<style>" + css + '</style><div class="form form-mc">' + inner + "</div>";
+    out.push('<div class="form form-mc' + (p < sheets.length - 1 ? " mc-more" : "") + '">' + inner + "</div>");
+  }
+  return "<style>" + css + longCss + "</style>" + out.join("");
 }
 
 //JJQR - AI (Nov 20, 2026)
@@ -934,10 +966,10 @@ export function rxPages(items: HtmlRxLine[]): HtmlRxLine[][] {
 const DX_MARKER = /(^|[ \t,])(?:([0-9]{1,2})[.)](?=[ \t]*[A-Za-z])|•(?=[ \t]*\S))/g; //JJQR - AI (2026-11-27) - why: "Bullets •" list style: a "•" starts a new line too //JJQR - END
 const DX_LINES = 3; // ruled lines printed on the pad
 const DX_LH = 230; // their spacing, thousandths of an inch (0.23in)
-const DX_SPACE = 910; // 4.17in (top of the block) down to 5.08in (just above Recommendations at 5.10in)
+const DX_LABEL = "Diagnosis/ Impressions";
+const REC_LABEL = "Recommendations";
 const DX_W = 3352320; // 4.80in writing width (A5 less the 0.50in / 0.53in margins) in 1/10000 pt, less 3% spare
 const DX_SIZE = 90; // 9pt
-const DX_LBL = 57600; // the label's 0.08in right padding, 1/10000 pt
 
 export function splitDiagnosisLines(text: string | null | undefined): string[] {
   const out: string[] = [];
@@ -976,6 +1008,17 @@ export function diagnosisStyleFromText(text: string | null | undefined): Diagnos
     if (t) return t.charAt(0) === "•" ? "bullets" : "numbers";
   }
   return "numbers";
+}
+//JJQR - END
+
+//JJQR - AI (2026-12-01) - why: owner: "bullets pod" for Recommendations: bullets unless the text is already numbered ("1) ...")
+export function recommendationStyleFromText(text: string | null | undefined): DiagnosisListStyle {
+  const lines = (text ?? "").split(/\r\n|\r|\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (t) return t.charAt(0) !== "•" && DX_LEAD.test(t) ? "numbers" : "bullets";
+  }
+  return "bullets";
 }
 //JJQR - END
 
@@ -1033,33 +1076,35 @@ export function diagnosisRowsForEdit(text: string | null | undefined): string[] 
 }
 //JJQR - END
 
-function dxWrapLines(text: string, firstAvail: number, avail: number): number {
+/** Greedy word wrap at 9pt/8.5pt/7.5pt; a word longer than the line is chopped. Never returns an empty list. */
+function wrapText(text: string, avail: number, size10: number): string[] {
   const words = text.split(" ");
-  const space = rxTextW(" ", false, DX_SIZE);
-  let lines = 1;
-  let room = firstAvail;
-  let cur = 0;
-  let any = false;
+  const space = rxTextW(" ", false, size10);
+  const out: string[] = [];
+  let cur = "";
+  let curW = 0;
   for (let i = 0; i < words.length; i++) {
-    if (!words[i]) continue;
-    const w = rxTextW(words[i], false, DX_SIZE);
-    if (!any) {
-      cur = w;
-      any = true;
-    } else if (cur + space + w <= room) {
-      cur += space + w;
-    } else {
-      lines++;
-      room = avail;
-      cur = w;
+    let word = words[i];
+    if (!word) continue;
+    let w = rxTextW(word, false, size10);
+    if (cur && curW + space + w <= avail) {
+      cur += " " + word;
+      curW += space + w;
+      continue;
     }
-    while (cur > room) {
-      lines++;
-      cur -= room;
-      room = avail;
+    if (cur) out.push(cur);
+    while (w > avail && word.length > 1) {
+      let n = 1;
+      while (n < word.length && rxTextW(word.slice(0, n + 1), false, size10) <= avail) n++;
+      out.push(word.slice(0, n));
+      word = word.slice(n);
+      w = rxTextW(word, false, size10);
     }
+    cur = word;
+    curW = w;
   }
-  return lines;
+  if (cur || !out.length) out.push(cur);
+  return out;
 }
 
 function dxInches(mils: number): string {
@@ -1067,31 +1112,120 @@ function dxInches(mils: number): string {
   return Math.floor(mils / 1000) + "." + (r < 10 ? "00" : r < 100 ? "0" : "") + r + "in";
 }
 
-function diagnosisBlock(text: string | null | undefined, layout: DiagnosisLayout): string {
-  const split = layout === "paragraph" ? diagnosisParagraphLines(text) : splitDiagnosisLines(text); //JJQR - AI (2026-11-27) - why: "Paragraph": her own lines, wrapped like sentences //JJQR - END
-  const items = split; //JJQR - AI (2026-11-27) - why: "One line" (joined with "; ") removed //JJQR - END
-  let lines = 0;
-  const first = DX_W - rxTextW("Diagnosis/ Impressions:", false, DX_SIZE) - DX_LBL;
-  for (let i = 0; i < items.length; i++) lines += dxWrapLines(items[i], i === 0 ? first : DX_W, DX_W);
-  const n = lines > DX_LINES ? lines : DX_LINES;
-  let style = "";
-  if (n > DX_LINES) {
-    const fit = Math.floor(DX_SPACE / n);
-    const lh = fit < DX_LH ? fit : DX_LH;
-    const fs = lh >= 170 ? "9pt" : lh >= 140 ? "8pt" : lh >= 115 ? "7pt" : "6pt";
-    style = ' style="--dx-lh:' + dxInches(lh) + ";--dx-h:" + dxInches(lh * n) + ";--dx-fs:" + fs + '"';
-  }
+function writeItems(text: string | null | undefined, layout: DiagnosisLayout): string[] {
+  return layout === "paragraph" ? diagnosisParagraphLines(text) : splitDiagnosisLines(text);
+}
+
+function writeFont(lh: number): string {
+  return lh >= 170 ? "9pt" : lh >= 140 ? "8pt" : lh >= 115 ? "7pt" : "6pt";
+}
+
+function writeVars(lh: number, n: number): string {
+  return "--dx-lh:" + dxInches(lh) + ";--dx-h:" + dxInches(lh * n) + ";--dx-fs:" + writeFont(lh);
+}
+
+//JJQR - AI (2026-12-01) - why: owner: "1 line after sa DIAGNOSIS ug recommendation ang input": the label has the first ruled line to itself and the text starts on the next one; same block for Diagnosis and Recommendations.
+function writeBlock(cls: string, label: string, n: number, style: string, lines: string[]): string {
   let rules = "";
   for (let i = 0; i < n; i++) rules += '<div class="wl"></div>';
   const body: string[] = [];
-  for (let i = 0; i < items.length; i++) body.push(e(items[i]));
+  for (let i = 0; i < lines.length; i++) body.push(e(lines[i]));
   return (
-    '<div class="write mc-diag"' + style + '><div class="write-lines">' + rules + "</div>" +
+    '<div class="write ' + cls + '"' + (style ? ' style="' + style + '"' : "") + '><div class="write-lines">' + rules + "</div>" +
     '<div class="write-text">' +
-    '<span class="write-lbl">Diagnosis/ Impressions:</span>' +
-    body.join("<br>") +
+    '<span class="write-lbl">' + label + "</span>" +
+    (body.length ? "<br>" + body.join("<br>") : "") +
     "</div></div>"
   );
+}
+//JJQR - END
+
+//JJQR - AI (2026-12-01) - why: owner: "check page 2 of all pdfs": a long certificate squashed its lines into each other and cut a long "except". Short ones print exactly as before.
+// When more lines are needed, the empty space above "Please come back on" is used first (9pt, then 8pt); what still does not fit continues on page 2, 3 ... each a full certificate
+// (letterhead, patient lines, signature, "Page 1 of 2"). All numbers are thousandths of an inch. Mirrored exactly in the desktop's ClinicFormsHtml (golden tests).
+interface McSheet { dx: string; rec: string; discTop: number | null }
+
+function mcSheets(opts: McHtmlOpts, shift: number, exceptionText: string): { sheets: McSheet[]; purpose: string } {
+  const dxItems = writeItems(opts.diagnosis, opts.diagnosisLayout ?? "lines");
+  const recItems = writeItems(opts.recommendations, opts.recommendationsLayout ?? diagnosisLayoutFromText(opts.recommendations));
+  const flat = (items: string[]): string[] => {
+    const out: string[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const w = wrapText(items[i], DX_W, DX_SIZE);
+      for (let k = 0; k < w.length; k++) out.push(w[k]);
+    }
+    return out;
+  };
+  const dx = flat(dxItems);
+  const rec = flat(recItems);
+  const nd = Math.max(DX_LINES, 1 + dx.length);
+  const nr = Math.max(DX_LINES, 1 + rec.length);
+
+  const p = exceptionText ? wrapText(exceptionText.replace(/\s+/g, " "), DX_W, DX_SIZE).length : 0;
+  const pLong = p > DX_LINES;
+  const pLh = pLong ? Math.max(100, Math.min(DX_LH, Math.floor(1200 / p))) : DX_LH;
+  let pRules = "";
+  for (let i = 0; i < (pLong ? p : DX_LINES); i++) pRules += '<div class="wl"></div>';
+  const purpose = exceptionText
+    ? '<div class="mc-purpose' + (pLong ? ' mc-plong" style="' + writeVars(pLh, p) : "") + '"><div class="write-lines">' + pRules + "</div>" +
+      '<div class="write-text">' + e(exceptionText) + "</div></div>"
+    : "";
+
+  const discH = 400 + p * pLh; // the sentence above, the "except" lines, the sentence below
+  const top = 4170 + shift;
+  const discMax = 7200 - discH; // just above "Please come back on" (7.27in)
+  if (nd === DX_LINES && nr === DX_LINES && !pLong && 5900 + shift <= discMax + 70) {
+    return {
+      sheets: [{ dx: writeBlock("mc-diag", DX_LABEL + ":", nd, "", dxItems), rec: writeBlock("mc-rec", REC_LABEL + ":", nr, "", recItems), discTop: null }],
+      purpose,
+    };
+  }
+
+  const avail = discMax - top;
+  const discTop = (end: number): number => Math.min(discMax, Math.max(5900 + shift, end + 110));
+  const lh = Math.min(DX_LH, Math.floor((avail - 280) / (nd + nr)));
+  if (lh >= 140) {
+    const gap = 170 + Math.min(70, avail - 280 - lh * (nd + nr));
+    const recTop = top + lh * nd + gap;
+    return {
+      sheets: [{
+        dx: writeBlock("mc-diag", DX_LABEL + ":", nd, "top:" + dxInches(top) + ";" + writeVars(lh, nd), dxItems),
+        rec: writeBlock("mc-rec", REC_LABEL + ":", nr, "top:" + dxInches(recTop) + ";" + writeVars(lh, nr), recItems),
+        discTop: discTop(recTop + lh * nr),
+      }],
+      purpose,
+    };
+  }
+
+  const pageLh = 170;
+  const cap = Math.max(4, Math.floor((avail - 280) / pageLh)); // lines per page, labels included
+  const sheets: McSheet[] = [];
+  let di = 0;
+  let ri = 0;
+  let recStarted = false;
+  for (;;) {
+    let room = cap;
+    let at = top;
+    const sheet: McSheet = { dx: "", rec: "", discTop: null };
+    if (sheets.length === 0 || di < dx.length) {
+      const take = Math.min(dx.length - di, room - 1);
+      sheet.dx = writeBlock("mc-diag", DX_LABEL + (sheets.length ? " (continued):" : ":"), 1 + take, "top:" + dxInches(at) + ";" + writeVars(pageLh, 1 + take), dx.slice(di, di + take));
+      di += take;
+      room -= 1 + take;
+      at += pageLh * (1 + take) + 170;
+    }
+    if (di >= dx.length && (!recStarted || ri < rec.length) && room >= (rec.length ? 2 : 1)) {
+      const take = Math.min(rec.length - ri, room - 1);
+      sheet.rec = writeBlock("mc-rec", REC_LABEL + (recStarted ? " (continued):" : ":"), 1 + take, "top:" + dxInches(at) + ";" + writeVars(pageLh, 1 + take), rec.slice(ri, ri + take));
+      ri += take;
+      recStarted = true;
+      at += pageLh * (1 + take) + 170;
+    }
+    sheet.discTop = discTop(at - 170);
+    sheets.push(sheet);
+    if (di >= dx.length && recStarted && ri >= rec.length) break;
+  }
+  return { sheets, purpose };
 }
 //JJQR - END
 
@@ -1412,6 +1546,87 @@ function labItemHtml(name: string, on: boolean, c: number, top: string): string 
   );
 }
 
+//JJQR - AI (2026-12-01) - why: owner: "check page 2 of all pdfs": with 3 or more "Others" the tests ran over the Dx, the cartoon and off the sheet (some were not printed at all), and a long Dx ran over the signature.
+// Up to 2 short "Others" and 3 Dx lines print exactly as before. More than that: the lines sit closer together above the cartoon; what still does not fit continues on page 2, 3 ...
+// each a full sheet (letterhead, patient lines, signature, "Page 1 of 2"). Thousandths of an inch. Mirrored exactly in the desktop's ClinicFormsHtml (golden tests).
+const LAB_W = 3371177; // 4.827in between the margins, in 1/10000 pt, less 3% spare
+const LAB_X_LH = 160; // one "Others" line
+const LAB_D_LH = 136; // one Dx line
+const LAB_FIRST = 1080; // 5.85in (below the checklist) down to 6.93in (above the cartoon)
+const LAB_NEXT = 3950; // 2.95in down to 6.90in on a continuation sheet
+
+function labDxLine(line: string): string {
+  const lbl = line.indexOf("Dx: ") === 0 ? "Dx:" : "";
+  return '<div class="lab-dxl">' + (lbl ? '<span class="lab-dx-lbl">Dx:</span> ' + e(line.slice(4)) : e(line)) + "</div>";
+}
+
+/** The "Others" + Dx part of each sheet (already HTML). */
+function labSheets(extras: string[], dxText: string): string[] {
+  const xs: string[] = [];
+  for (let i = 0; i < extras.length; i++) {
+    const w = wrapText(extras[i].replace(/\s+/g, " ").trim(), LAB_W, 85);
+    for (let k = 0; k < w.length; k++) xs.push(w[k]);
+  }
+  const ds = dxText ? wrapText(("Dx: " + dxText).replace(/\s+/g, " ").trim(), LAB_W, 75) : [];
+
+  if (xs.length <= 2 && xs.length === extras.length && ds.length <= 3) {
+    let one = "";
+    if (extras.length) {
+      one += '<div class="lab-others"><div class="lab-others-lbl">Others:</div>';
+      for (let i = 0; i < extras.length; i++) one += '<div class="lab-extra">' + e(extras[i]) + "</div>";
+      one += "</div>";
+    }
+    if (dxText) one += '<div class="lab-dx"><span class="lab-dx-lbl">Dx:</span> ' + e(dxText) + "</div>";
+    return [one];
+  }
+
+  // two columns when every test fits in half the width, so about 10 fit on the first sheet
+  let half = xs.length === extras.length;
+  for (let i = 0; i < xs.length; i++) if (rxTextW(xs[i], false, 85) > LAB_W / 2 - 100000) half = false;
+  const rows: string[] = [];
+  for (let i = 0; i < xs.length; i += half ? 2 : 1) {
+    rows.push(half
+      ? '<div class="lab-extra"><span class="lab-half">' + e(xs[i]) + "</span>" + (i + 1 < xs.length ? '<span class="lab-half">' + e(xs[i + 1]) + "</span>" : "") + "</div>"
+      : '<div class="lab-extra">' + e(xs[i]) + "</div>");
+  }
+
+  const sheets: string[] = [];
+  let xi = 0;
+  let di = 0;
+  for (;;) {
+    const first = sheets.length === 0;
+    let room = first ? LAB_FIRST : LAB_NEXT;
+    let html = '<div class="lab-flow" style="top:' + (first ? "5.850in" : "2.950in") + '">';
+    if (xi < rows.length) {
+      html += '<div class="lab-others-lbl">Others' + (xi > 0 ? " (continued)" : "") + ":</div>";
+      room -= LAB_X_LH;
+      while (xi < rows.length && room >= LAB_X_LH) {
+        html += rows[xi];
+        xi++;
+        room -= LAB_X_LH;
+      }
+      html += '<div class="lab-gap"></div>';
+      room -= 50;
+    }
+    // a continued Dx also needs a line for its own label; a fresh sheet always has room
+    if (xi >= rows.length && di < ds.length && room >= LAB_D_LH * Math.min(2, ds.length - di)) {
+      if (di > 0) {
+        html += '<div class="lab-dxl"><span class="lab-dx-lbl">Dx (continued):</span></div>';
+        room -= LAB_D_LH;
+      }
+      while (di < ds.length && room >= LAB_D_LH) {
+        html += labDxLine(ds[di]);
+        di++;
+        room -= LAB_D_LH;
+      }
+    }
+    sheets.push(html + "</div>");
+    if (xi >= rows.length && di >= ds.length) break;
+  }
+  return sheets;
+}
+//JJQR - END
+
 //JJQR - AI (Nov 24, 2026) - owner: the lab request is re-laid out on the SAME A5 sheet as the prescription and the medical certificate (same letterhead, same patient lines, same signature block).
 export function buildLabRequestHtml(opts: LabHtmlOpts): string {
   const items = normalizeLabItems(opts.items);
@@ -1426,20 +1641,10 @@ export function buildLabRequestHtml(opts: LabHtmlOpts): string {
     list += labItemHtml(items[i], !!matched.checked[items[i]], col, labTop(295 + row * step));
   }
 
-  let extras = "";
-  if (matched.extras.length) {
-    extras =
-      '<div class="lab-others"><div class="lab-others-lbl">Others:</div>' +
-      matched.extras.map(function (x) { return '<div class="lab-extra">' + e(x) + "</div>"; }).join("") +
-      "</div>";
-  }
-
   const dxBits: string[] = [];
   if (opts.diagnoses && opts.diagnoses.length) dxBits.push(opts.diagnoses.join("; "));
   if (opts.clinicalNotes && opts.clinicalNotes.trim()) dxBits.push(opts.clinicalNotes.trim());
-  const dx = dxBits.length
-    ? '<div class="lab-dx"><span class="lab-dx-lbl">Dx:</span> ' + e(dxBits.join(" — ")) + "</div>"
-    : "";
+  const sheets = labSheets(matched.extras, dxBits.join(" — "));
 
   const css =
     shellCss(opts.pageSize, "148mm", "210mm") +
@@ -1567,8 +1772,33 @@ export function buildLabRequestHtml(opts: LabHtmlOpts): string {
 }
 .form-lab .sig-name { font-size: 7.5pt; height: 0.17in; line-height: 0.17in; }
 .form-lab .sig-row { font-size: 7.5pt; height: 0.17in; margin: 0; line-height: 0.17in; }
+/* JJQR - AI (2026-12-01) - why: many other tests or a long diagnosis = closer lines, then page 2, 3 ... each a full sheet */
+.lab-flow {
+  position: absolute;
+  left: var(--pad-l);
+  right: var(--pad-r);
+}
+.lab-flow .lab-others-lbl, .lab-flow .lab-extra { font-size: 8.5pt; line-height: 0.16in; height: 0.16in; white-space: nowrap; }
+.lab-flow .lab-dxl { font-size: 7.5pt; line-height: 0.136in; height: 0.136in; white-space: nowrap; }
+.lab-half { display: inline-block; width: 50%; }
+.lab-gap { height: 0.05in; }
+.lab-pageno {
+  position: absolute;
+  left: 1.15in;
+  top: 2.66in;
+  font-size: 8pt;
+  color: #555;
+  white-space: nowrap;
+}
+.form-lab + .form-lab { margin-top: 18px; }
+@media print {
+  .form.form-lab.lab-more { break-after: page; page-break-after: always; }
+}
+/* JJQR - END */
 `;
 
+  const out: string[] = [];
+  for (let p = 0; p < sheets.length; p++) {
   const inner =
     letterheadHtml(opts.origin) +
     '<div class="rule-double"></div>' +
@@ -1588,14 +1818,16 @@ export function buildLabRequestHtml(opts: LabHtmlOpts): string {
     e(opts.date) +
     "</span></div>" +
     '<div class="lab-rx">R<span class="lab-rx-x">x</span></div>' +
-    '<div class="lab-list">' + list + "</div>" +
-    extras +
-    dx +
+    (sheets.length > 1 ? '<div class="lab-pageno">Page ' + (p + 1) + " of " + sheets.length + "</div>" : "") +
+    (p === 0 ? '<div class="lab-list">' + list + "</div>" : "") +
+    sheets[p] +
     '<img class="lab-cartoon" src="' + asset(opts.origin, "cartoon.png") + '" alt="" />' +
     '<div class="rx-sig-block">' +
     signatureBlock(opts.doctor) +
     "</div>";
 
-  return "<style>" + css + '</style><div class="form form-lab">' + inner + "</div>";
+    out.push('<div class="form form-lab' + (p < sheets.length - 1 ? " lab-more" : "") + '">' + inner + "</div>");
+  }
+  return "<style>" + css + "</style>" + out.join("");
 }
 //JJQR - END

@@ -14,6 +14,7 @@ import {
   diagnosisStyleFromText,
   diagnosisParagraphLines,
   diagnosisLayoutFromText,
+  recommendationStyleFromText, //JJQR - AI (2026-12-01) - why: Recommendations list //JJQR - END
 } from "./print-forms-html.ts";
 
 const ORIGIN = "http://forms.test";
@@ -943,13 +944,13 @@ test("medical certificate: one diagnosis per ruled line, extra ruled lines when 
     examinedAt: "Grace Medical Clinic", examFrom: "", examTo: "", recommendations: "", purposeException: "", comeBackOn: "",
   };
   const three = buildMedicalCertificateHtml({ ...base, diagnosis: "1) Upper respiratory tract infection;2) Dengue fever 3) Acute gastroenteritis" });
-  assert.ok(three.includes('<div class="write mc-diag"><div class="write-lines"><div class="wl"></div><div class="wl"></div><div class="wl"></div></div>'));
-  assert.ok(three.includes("Diagnosis/ Impressions:</span>1) Upper respiratory tract infection<br>2) Dengue fever<br>3) Acute gastroenteritis</div>"));
+  assert.ok(three.includes('<div class="write mc-diag" style="top:4.170in;--dx-lh:0.230in;--dx-h:0.920in;--dx-fs:9pt">')); // label line + 3 diagnoses
+  assert.ok(three.includes("Diagnosis/ Impressions:</span><br>1) Upper respiratory tract infection<br>2) Dengue fever<br>3) Acute gastroenteritis</div>"));
   const five = buildMedicalCertificateHtml({ ...base, diagnosis: "1) A\n2) B\n3) C\n4) D\n5) E" });
-  assert.ok(five.includes('<div class="write mc-diag" style="--dx-lh:0.182in;--dx-h:0.910in;--dx-fs:9pt">'));
-  assert.equal((five.match(/<div class="wl"><\/div>/g) || []).length, 5 + 3); // 5 diagnosis lines + 3 recommendation lines
+  assert.ok(five.includes('<div class="write mc-diag" style="top:4.170in;--dx-lh:0.230in;--dx-h:1.380in;--dx-fs:9pt">'));
+  assert.equal((five.match(/<div class="wl"><\/div>/g) || []).length, 6 + 3); // label line + 5 diagnosis lines + 3 recommendation lines
   const long = buildMedicalCertificateHtml({ ...base, diagnosis: "1) " + "very long diagnosis text ".repeat(12) + "\n2) Dengue fever" });
-  assert.ok(/<div class="write mc-diag" style="--dx-lh:0\.\d{3}in;--dx-h:0\.\d{3}in;--dx-fs:\dpt">/.test(long)); // a long item wraps inside its own lines
+  assert.ok(/<div class="write mc-diag" style="top:4\.170in;--dx-lh:0\.\d{3}in;--dx-h:\d\.\d{3}in;--dx-fs:\dpt">/.test(long)); // a long item wraps inside its own lines
   const one = buildMedicalCertificateHtml({ ...base, diagnosis: "Acute URTI" });
   assert.ok(one.includes('<div class="write mc-diag"><div class="write-lines"><div class="wl"></div><div class="wl"></div><div class="wl"></div></div>'));
 });
@@ -994,7 +995,7 @@ test("diagnosis rows: '•' and 'N)' markers both split and strip; style read ba
 test("medical certificate: bullets print one per ruled line", () => {
   const base = { origin: ORIGIN, pageSize: PAGE_A5, doctor, patient, issueDate: "", address: "", examinedAt: "", examFrom: "", examTo: "", recommendations: "", purposeException: "", comeBackOn: "" };
   const lines = buildMedicalCertificateHtml({ ...base, diagnosis: "• URTI\n• DENGUE FEVER" });
-  assert.ok(lines.includes("Diagnosis/ Impressions:</span>• URTI<br>• DENGUE FEVER</div>"));
+  assert.ok(lines.includes("Diagnosis/ Impressions:</span><br>• URTI<br>• DENGUE FEVER</div>"));
 });
 //JJQR - END
 
@@ -1024,21 +1025,67 @@ test("diagnosisLayoutFromText: numbered/bulleted = List, anything else (';' too)
 test("medical certificate: Paragraph prints the text as typed (escaped, own new lines, no '; ', numbers or bullets), wrapped over enough ruled lines", () => {
   const base = { origin: ORIGIN, pageSize: PAGE_A5, doctor, patient, issueDate: "", address: "", examinedAt: "", examFrom: "", examTo: "", recommendations: "", purposeException: "", comeBackOn: "" };
   const p = buildMedicalCertificateHtml({ ...base, diagnosis: DX_PARA, diagnosisLayout: "paragraph" });
-  assert.ok(p.includes("Diagnosis/ Impressions:</span>Patient presented with 3 days of fever, cough and body malaise; no difficulty of breathing. Clinical impression is acute upper respiratory tract infection, r/o dengue fever. Advised rest &amp; hydration &lt;2 days&gt;.</div>"));
-  assert.ok(!p.includes("<br>"), "one paragraph, no forced breaks");
+  assert.ok(p.includes("Diagnosis/ Impressions:</span><br>Patient presented with 3 days of fever, cough and body malaise; no difficulty of breathing. Clinical impression is acute upper respiratory tract infection, r/o dengue fever. Advised rest &amp; hydration &lt;2 days&gt;.</div>"));
+  assert.equal(p.split("<br>").length - 1, 1, "one paragraph: only the break after the label");
   const rules = (h) => (h.match(/<div class="wl"><\/div>/g) || []).length - 3; // less the 3 recommendation lines
-  assert.equal(rules(p), 3, "three sentences wrap over the 3 printed lines");
+  assert.equal(rules(p), 4, "the label line + three wrapped lines");
   const longer = buildMedicalCertificateHtml({ ...base, diagnosis: DX_PARA + " " + DX_PARA, diagnosisLayout: "paragraph" });
   assert.ok(rules(longer) > 3, "a longer paragraph gets more ruled lines than the 3 printed ones");
-  assert.match(longer, /<div class="write mc-diag" style="--dx-lh:0\.\d{3}in;--dx-h:0\.\d{3}in;--dx-fs:\dpt">/);
+  assert.match(longer, /<div class="write mc-diag" style="top:4\.170in;--dx-lh:0\.\d{3}in;--dx-h:\d\.\d{3}in;--dx-fs:\dpt">/);
   const two = buildMedicalCertificateHtml({ ...base, diagnosis: "1) URTI\n\nRule out dengue.", diagnosisLayout: "paragraph" });
-  assert.ok(two.includes("Diagnosis/ Impressions:</span>1) URTI<br><br>Rule out dengue.</div>")); // her lines + one blank line, nothing renumbered
+  assert.ok(two.includes("Diagnosis/ Impressions:</span><br>1) URTI<br><br>Rule out dengue.</div>")); // her lines + one blank line, nothing renumbered
   const short = buildMedicalCertificateHtml({ ...base, diagnosis: "Acute URTI.", diagnosisLayout: "paragraph" });
   assert.equal(rules(short), 3);
   const huge = buildMedicalCertificateHtml({ ...base, diagnosis: DX_PARA.repeat(5), diagnosisLayout: "paragraph" });
-  assert.match(huge, /--dx-fs:6pt/, "very long text shrinks the font, the same rules as the lists");
+  assert.ok(huge.includes("Page 2 of 2<") && huge.includes("Diagnosis/ Impressions (continued):"), "very long text continues on page 2");
+  assert.ok(!/--dx-fs:[67]pt/.test(huge), "never smaller than 8pt");
   // List is unchanged; Paragraph never joins with "; "
-  assert.ok(buildMedicalCertificateHtml({ ...base, diagnosis: "1) URTI\n2) AGE", diagnosisLayout: "paragraph" }).includes("</span>1) URTI<br>2) AGE</div>"));
-  assert.ok(buildMedicalCertificateHtml({ ...base, diagnosis: "1) URTI\n2) AGE" }).includes("</span>1) URTI<br>2) AGE</div>"));
+  assert.ok(buildMedicalCertificateHtml({ ...base, diagnosis: "1) URTI\n2) AGE", diagnosisLayout: "paragraph" }).includes("</span><br>1) URTI<br>2) AGE</div>"));
+  assert.ok(buildMedicalCertificateHtml({ ...base, diagnosis: "1) URTI\n2) AGE" }).includes("</span><br>1) URTI<br>2) AGE</div>"));
+});
+//JJQR - END
+
+//JJQR - AI (2026-12-01) - why: owner: "apila recommendation, bullets pod, and 1 line after sa DIAGNOSIS ug recommendation ang input"
+test("medical certificate: text starts one line below both labels; Recommendations prints as a list or a paragraph and stays above the next line", () => {
+  const base = { origin: ORIGIN, pageSize: PAGE_A5, doctor, patient, issueDate: "", address: "", examinedAt: "", examFrom: "", examTo: "", diagnosis: "1) URTI", purposeException: "", comeBackOn: "" };
+  const html = (recommendations, recommendationsLayout) => buildMedicalCertificateHtml({ ...base, recommendations, recommendationsLayout });
+  assert.ok(html("Rest").includes("Diagnosis/ Impressions:</span><br>1) URTI</div>"));
+  assert.ok(html("Rest").includes("Recommendations:</span><br>Rest</div>"));
+  assert.ok(html("• Rest\n• Fluids & ORS").includes("Recommendations:</span><br>• Rest<br>• Fluids &amp; ORS</div>"));
+  assert.ok(html("1) Rest;2) Fluids").includes("Recommendations:</span><br>1) Rest<br>2) Fluids</div>"));
+  assert.ok(html("1) Rest;2) Fluids", "paragraph").includes("Recommendations:</span><br>1) Rest;2) Fluids</div>"));
+  assert.ok(html("").includes("Recommendations:</span></div>"));
+  assert.ok(html("• a\n• b\n• c\n• d\n• e").includes('<div class="write mc-rec" style="top:5.100in;--dx-lh:0.230in;--dx-h:1.380in;--dx-fs:9pt">'));
+});
+
+test("recommendationStyleFromText: bullets unless already numbered", () => {
+  assert.equal(recommendationStyleFromText(""), "bullets");
+  assert.equal(recommendationStyleFromText(null), "bullets");
+  assert.equal(recommendationStyleFromText("Rest"), "bullets");
+  assert.equal(recommendationStyleFromText("• Rest"), "bullets");
+  assert.equal(recommendationStyleFromText("\n1) Rest"), "numbers");
+  assert.equal(recommendationStyleFromText("2.5 ml daily"), "bullets");
+});
+//JJQR - END
+
+//JJQR - AI (2026-12-01) - why: owner: "check page 2 of all pdfs": every page is a full sheet and nothing is left out
+test("long certificate and lab request: every page has header, footer and page number; every line is printed once", () => {
+  const n = (h, t) => h.split(t).length - 1;
+  const mc = buildMedicalCertificateHtml({ origin: ORIGIN, pageSize: PAGE_A5, doctor, patient, issueDate: "", address: "", examinedAt: "", examFrom: "", examTo: "", purposeException: "", comeBackOn: "",
+    diagnosis: Array.from({ length: 30 }, (_, i) => i + 1 + ") Dx" + (i + 1) + "x").join("\n"), recommendations: Array.from({ length: 30 }, (_, i) => "• Rec" + (i + 1) + "x").join("\n") });
+  const pages = n(mc, '<div class="form form-mc');
+  assert.ok(pages >= 5);
+  for (const t of ["MEDICAL CERTIFICATE</div>", "To whom it may concern", "Please come back on:", "License No:", "medico-legal purposes"]) assert.equal(n(mc, t), pages, t);
+  assert.equal(n(mc, "mc-more\""), pages - 1);
+  for (let i = 1; i <= pages; i++) assert.equal(n(mc, "Page " + i + " of " + pages + "<"), 1);
+  for (let i = 1; i <= 30; i++) { assert.equal(n(mc, "Dx" + i + "x"), 1); assert.equal(n(mc, "Rec" + i + "x"), 1); }
+
+  const lab = buildLabRequestHtml({ origin: ORIGIN, pageSize: PAGE_A5, doctor, patient, age: "3", date: "", tests: ["CBC", ...Array.from({ length: 70 }, (_, i) => "Zz" + (i + 1) + "x")], diagnoses: Array.from({ length: 60 }, (_, i) => "Longer diagnosis Q" + (i + 1) + "x"), clinicalNotes: "" });
+  const sheets = n(lab, '<div class="form form-lab');
+  assert.ok(sheets >= 3);
+  for (const t of ["Patient's Name:", "License No:", "cartoon.png"]) assert.equal(n(lab, t), sheets, t);
+  assert.equal(n(lab, '<div class="lab-list">'), 1);
+  for (let i = 1; i <= 70; i++) assert.equal(n(lab, "Zz" + i + "x"), 1);
+  for (let i = 1; i <= 60; i++) assert.equal(n(lab, "Q" + i + "x"), 1);
 });
 //JJQR - END

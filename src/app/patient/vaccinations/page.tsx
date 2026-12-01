@@ -97,6 +97,7 @@ export default function VaccinationsPage() {
          <thead><tr><th>Vaccine</th><th>Dose</th><th>Date</th><th>Status</th><th>Source</th></tr></thead>
          <tbody>${rows}</tbody>
        </table>`,
+      { repeatHeader: true }, //JJQR - AI (2026-12-01) - why: header and page number on every page //JJQR - END
     );
   }
 

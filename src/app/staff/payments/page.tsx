@@ -19,6 +19,8 @@ import { queryStaffBookings } from "@/lib/data/bookings";
 import { confirmPayment as confirmPaymentApi, confirmWaiver, queryWaivedAwaitingConfirmation } from "@/lib/data/payments";
 import { checkAmountReceived } from "@/lib/payment-amount";
 import { useClinicHubEvent } from "@/lib/realtime/clinicHub";
+import { printAfterLoading } from "@/lib/print-window"; //JJQR - AI (2026-12-01) - why: front desk receipt
+import { printReceiptForBooking } from "@/lib/receipt-print"; //JJQR - END
 
 interface QueueRow {
   id: string;
@@ -67,6 +69,7 @@ export default function PaymentsQueuePage() {
   const [retrying, setRetrying] = useState(false);
   const [confirmError, setConfirmError] = useState("");
   const [lastPaid, setLastPaid] = useState("");
+  const [lastReceipt, setLastReceipt] = useState<{ id: string; amount: number } | null>(null); //JJQR - AI (2026-12-01) - why: "Print receipt" under the message (the desktop prints it after recording) //JJQR - END
   //JJQR - AI (Nov 21, 2026) - a visit that turns into a "waived" row has nothing to record: the Record payment dialog never shows for it (it used to stay open, titled "₱0")
   const activeBooking = useMemo(() => {
     const row = queue.find((q) => q.id === activeId) ?? null;
@@ -88,6 +91,7 @@ export default function PaymentsQueuePage() {
     try {
       await confirmWaiver(r.paymentId);
       setQueue((prev) => prev.filter((x) => x.id !== r.id));
+      setLastReceipt(null); //JJQR - AI (2026-12-01) - why: no receipt for a waiver //JJQR - END
       setLastPaid(`${r.patientName}: waiver confirmed — ₱0 collected.`);
     } catch (e) {
       setWaiverError(e instanceof Error && e.message ? e.message : "Could not confirm the waiver. Please try again.");
@@ -217,6 +221,7 @@ export default function PaymentsQueuePage() {
       return;
     }
 
+    setLastReceipt({ id: activeBooking.id, amount: amount.value }); //JJQR - AI (2026-12-01) - why: front desk receipt //JJQR - END
     setLastPaid(`${formatPeso(amount.value)} recorded for ${activeBooking.patientName}.`);
     setQueue((prev) => prev.filter((b) => b.id !== activeBooking.id));
     setSubmitting(false);
@@ -279,6 +284,13 @@ export default function PaymentsQueuePage() {
             </dl>
 
             {lastPaid && <FormAlert tone="success">{lastPaid}</FormAlert>}
+            {/*JJQR - AI (2026-12-01) - why: the desktop prints the receipt after recording a payment; on the web it is a button right under the message (a tap, so an iPad does not block it) */}
+            {lastPaid && lastReceipt && (
+              <Button variant="secondary" onClick={() => void printAfterLoading(() => printReceiptForBooking(lastReceipt.id, { amount: lastReceipt.amount, orNumber: newOrNumber(lastReceipt.id) }))}>
+                Print receipt
+              </Button>
+            )}
+            {/*JJQR - END */}
             {waiverError && <FormAlert>{waiverError}</FormAlert>}
 
             <DataTable

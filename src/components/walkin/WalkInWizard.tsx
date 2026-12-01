@@ -294,6 +294,7 @@ export function WalkInWizard({ role }: { role: Extract<Role, "staff" | "admin"> 
                     <p class="muted">${escapeHtml(ticket.visit_type === "FollowUp" ? "Follow-up" : "New")} · provisional ₱${ticket.provisional_fee}</p>
                     <p class="muted">${escapeHtml(new Date(ticket.issued_at).toLocaleString())}</p>
                    </div>`,
+                  { kind: "queue_slip" }, //JJQR - AI (2026-12-01) - why: follows the Admin's printing settings //JJQR - END
                 )
               }
             >

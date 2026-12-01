@@ -1,6 +1,7 @@
 "use client";
 
 import { printAfterLoading } from "@/lib/print-window"; //JJQR - AI (2026-11-25) - iPad Safari: open the print window in the tap, then load //JJQR - END
+import { ensurePrintPolicy } from "@/lib/print-policy"; //JJQR - AI (2026-12-01) //JJQR - END
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
@@ -1252,8 +1253,10 @@ function PrescriptionForm({ mode, patientName, patientId, doctorId, bookingId, g
         queryClinicSettings(supabase),
         queryDoctorById(supabase, doctorId),
         queryPatientById(supabase, patientId),
+        ensurePrintPolicy(), //JJQR - AI (2026-12-01) //JJQR - END
       ]);
       return printPrescription({
+        bookingId: effectiveBookingId, //JJQR - AI (2026-12-01) - why: PTR tick //JJQR - END
         clinic: clinic
           ? { clinic_name: clinic.clinic_name, address: clinic.address, contact_number: clinic.contact_number }
           : { clinic_name: "Grace Medical Clinic", address: "", contact_number: null },

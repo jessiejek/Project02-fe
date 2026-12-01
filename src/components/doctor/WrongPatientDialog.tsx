@@ -128,7 +128,7 @@ function WrongPatientDialogBody({ isOpen, bookingId, onClose, onMoved }: WrongPa
     if (!done || !preview) return;
     printHtml(`Queue ${done.result.queue_number ?? preview.queue_number ?? ""}`, slipHtml({
       queueNumber: done.result.queue_number ?? preview.queue_number ?? "—", patientName: done.name, patientCode: done.result.patient_code, date: preview.appointment_date,
-    }, escapeHtml));
+    }, escapeHtml), { kind: "queue_slip" }); //JJQR - AI (2026-12-01) - why: follows the Admin's printing settings //JJQR - END
   }
 
   const textField = (k: keyof PatientEditForm, label: string, opts: { type?: string; max?: number } = {}) => (

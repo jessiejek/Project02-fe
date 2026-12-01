@@ -21,6 +21,7 @@ import { BookingTimeline } from "@/components/ui/BookingTimeline";
 import { queryBookingById, updateBookingStatus, rescheduleBooking } from "@/lib/data/bookings";
 import { waivePayment, refundPayment } from "@/lib/data/payments";
 import { printHtml, escapeHtml } from "@/lib/print";
+import { printReceipt } from "@/lib/receipt-print"; //JJQR - AI (2026-12-01) //JJQR - END
 import { RescheduleBookingModal } from "@/components/bookings/RescheduleBookingModal";
 
 const TIMELINE = ["Pending", "ProofSubmitted", "Confirmed", "Completed"];
@@ -273,18 +274,9 @@ export default function AdminBookingDetailPage({ params }: { params: Promise<{ i
               <Button
                 variant="secondary"
                 onClick={() => {
-                  printHtml(
-                    `Receipt ${booking.orNumber ?? booking.id}`,
-                    `<h1>Official Receipt</h1>
-                     <p class="meta">${escapeHtml(booking.orNumber ?? "—")}</p>
-                     <div class="card">
-                       <p><strong>Patient:</strong> ${escapeHtml(booking.patientName)}</p>
-                       <p><strong>Doctor:</strong> ${escapeHtml(booking.doctorName)}</p>
-                       <p><strong>Date:</strong> ${escapeHtml(booking.appointmentDate)}</p>
-                       <p><strong>Amount:</strong> ₱${escapeHtml(String(booking.amountDue))}</p>
-                       <p><strong>Payment:</strong> ${escapeHtml(booking.paymentStatus)}</p>
-                     </div>`,
-                  );
+                  //JJQR - AI (2026-12-01) - why: one receipt for Admin and front desk (lib/receipt-print.ts)
+                  printReceipt({ bookingId: booking.id, orNumber: booking.orNumber, patientName: booking.patientName, doctorName: booking.doctorName, appointmentDate: booking.appointmentDate, amount: booking.amountDue, paymentStatus: booking.paymentStatus });
+                  //JJQR - END
                 }}
               >
                 <Icon name="print" className="text-[14px]" />Print receipt

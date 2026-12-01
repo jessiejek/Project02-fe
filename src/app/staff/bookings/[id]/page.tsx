@@ -20,6 +20,7 @@ import { SkeletonCard } from "@/components/ui/Skeleton";
 import { inputStyles, labelStyles, hintStyles } from "@/components/ui/fieldStyles";
 import { formatClinicDate, formatClinicDateTime, formatClockTime, formatPeso } from "@/lib/format";
 import { isNoLongerUnpaid, NO_LONGER_UNPAID } from "@/lib/payment-conflict"; //JJQR - AI (Nov 25, 2026) - owner: second Record payment is refused //JJQR - END
+import { printReceipt } from "@/lib/receipt-print"; //JJQR - AI (2026-12-01) //JJQR - END
 
 interface BookingView {
   id: string;
@@ -514,7 +515,17 @@ export default function StaffBookingDetailPage({ params }: { params: Promise<{ i
 
       {/* Receipt/print modal — Staff.md §3: OR number, patient/doctor, services,
           date, amount, method, reference, staff name, timestamp. */}
-      <Modal isOpen={receiptOpen} onClose={() => setReceiptOpen(false)} title="Receipt" footer={<Button onClick={() => setReceiptOpen(false)}>Close</Button>}>
+      <Modal isOpen={receiptOpen} onClose={() => setReceiptOpen(false)} title="Receipt" footer={
+        <>
+          {/*JJQR - AI (2026-12-01) - why: the desktop's front desk can print the receipt; the web could not. "Print receipt" sits left of Close */}
+          <Button variant="secondary" onClick={() => printReceipt({ bookingId: id, orNumber: booking.orNumber, patientName: booking.patientName, doctorName: booking.doctorName, appointmentDate: booking.appointmentDate, amount: booking.amountDue, paymentStatus: booking.paymentStatus })}>
+            <Icon name="print" className="text-[16px]" />
+            Print receipt
+          </Button>
+          {/*JJQR - END */}
+          <Button onClick={() => setReceiptOpen(false)}>Close</Button>
+        </>
+      }>
         <div className="space-y-md">
           <p className="text-center font-mono text-headline-sm text-on-surface">OR {booking.orNumber ?? "—"}</p>
           <dl className="grid grid-cols-2 gap-md border-t border-outline-variant pt-md">

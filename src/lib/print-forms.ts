@@ -12,6 +12,7 @@ import { htmlToPdf, isIosDevice } from "@/lib/print-pdf";
 //JJQR - END
 import { todayManila } from "@/lib/clock";
 //JJQR - AI (Nov 24, 2026) - the web prints like the desktop: the Admin's Printing settings are applied
+import { isPtrOn, type PtrKind } from "@/lib/ptr-print"; //JJQR - AI (2026-12-01) //JJQR - END
 import { getPrintPolicy, loadPrintPolicy, printBlockedMessage, withBackground, type PrintKind } from "@/lib/print-policy";
 //JJQR - END
 //JJQR - AI (Nov 20, 2026) E3
@@ -102,9 +103,11 @@ function printForm(title: string, bodyHtml: string, kind: PrintKind): boolean {
   return printHtml(title, html, { brand: null, bare: true });
 }
 
-function withoutPtr(d: PrintDoctor): PrintDoctor {
-  return { ...d, ptr_number: null };
+//JJQR - AI (2026-12-01) - why: PTR prints only when "Include PTR in print" is ticked for this visit and document (was: never on the web)
+function ptrFor(d: PrintDoctor, bookingId: string | null | undefined, kind: PtrKind): PrintDoctor {
+  return isPtrOn(bookingId, kind) ? d : { ...d, ptr_number: null };
 }
+//JJQR - END
 //JJQR - END
 
 export interface RxLine {
@@ -127,6 +130,7 @@ export interface RxLine {
 }
 
 export function printPrescription(opts: {
+  bookingId?: string | null; //JJQR - AI (2026-12-01) - why: which visit's PTR tick //JJQR - END
   clinic: PrintClinic;
   doctor: PrintDoctor;
   patient: PrintPatient;
@@ -139,7 +143,7 @@ export function printPrescription(opts: {
     buildPrescriptionHtml({
       origin: assetOrigin(),
       pageSize: PAGE_A5,
-      doctor: withoutPtr(opts.doctor), //JJQR - AI (Nov 24, 2026) - PTR off, like the desktop default //JJQR - END
+      doctor: ptrFor(opts.doctor, opts.bookingId, "prescription"), //JJQR - AI (Nov 24, 2026) - PTR off, like the desktop default //JJQR - END
       patient: opts.patient,
       age: ageFromDob(opts.patient.date_of_birth),
       date: fmtDate(opts.date ?? new Date().toISOString()),
@@ -163,10 +167,12 @@ export interface MedCertData {
 }
 
 export function printMedicalCertificate(opts: {
+  bookingId?: string | null; //JJQR - AI (2026-12-01) - why: which visit's PTR tick //JJQR - END
   clinic: PrintClinic;
   doctor: PrintDoctor;
   patient: PrintPatient;
   cert: MedCertData;
+  recommendationsLayout?: DiagnosisLayout; //JJQR - AI (2026-12-01) - why: "Print as" under Recommendations (not stored; not given = read from the text) //JJQR - END
   diagnosisLayout?: DiagnosisLayout; //JJQR - AI (2026-11-27) - why: the "Print as" choice for this print (not stored) //JJQR - END
 }): boolean {
   const { clinic, doctor, patient, cert } = opts;
@@ -178,7 +184,7 @@ export function printMedicalCertificate(opts: {
     buildMedicalCertificateHtml({
       origin: assetOrigin(),
       pageSize: PAGE_A5,
-      doctor: withoutPtr(doctor),
+      doctor: ptrFor(doctor, opts.bookingId, "medical_certificate"),
       patient,
       issueDate: fmtDate(cert.issue_date ?? new Date().toISOString()),
       address: addr,
@@ -189,6 +195,7 @@ export function printMedicalCertificate(opts: {
       recommendations: cert.recommendations ?? "",
       purposeException: cert.purpose_exception ?? "",
       comeBackOn: fmtDate(cert.come_back_on),
+      recommendationsLayout: opts.recommendationsLayout, //JJQR - AI (2026-12-01) - why: see above //JJQR - END
       diagnosisLayout: opts.diagnosisLayout ?? diagnosisLayoutFromText(cert.diagnosis_text), //JJQR - AI (2026-11-27) - why: no choice given = read from the text (numbered/bulleted = each on its own line, ";" = one line, plain = paragraph) //JJQR - END
     }),
     "medical_certificate",
@@ -196,6 +203,7 @@ export function printMedicalCertificate(opts: {
 }
 
 export function printLabRequest(opts: {
+  bookingId?: string | null; //JJQR - AI (2026-12-01) - why: which visit's PTR tick //JJQR - END
   clinic: PrintClinic;
   doctor: PrintDoctor;
   patient: PrintPatient;
@@ -212,7 +220,7 @@ export function printLabRequest(opts: {
     buildLabRequestHtml({
       origin: assetOrigin(),
       pageSize: PAGE_A5, //JJQR - AI (Nov 24, 2026) - the lab request is the same A5 sheet as the prescription and the medical certificate //JJQR - END
-      doctor: withoutPtr(opts.doctor),
+      doctor: ptrFor(opts.doctor, opts.bookingId, "lab_request"),
       patient: opts.patient,
       age: ageFromDob(opts.patient.date_of_birth),
       date: fmtDate(opts.date ?? new Date().toISOString()),

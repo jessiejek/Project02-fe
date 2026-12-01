@@ -106,6 +106,7 @@ export default function MedicalRecordsPage() {
       `<h1>Medical Records</h1>
        <p class="meta">${filtered.length} record${filtered.length === 1 ? "" : "s"} · Printed ${new Date().toLocaleString()}</p>
        ${sections}`,
+      { repeatHeader: true }, //JJQR - AI (2026-12-01) - why: header and page number on every page //JJQR - END
     );
   }
 

@@ -19,6 +19,7 @@ const {
   patientAddressFromProfile,
   examinedAtFromClinic,
   diagnosisTextFromConsult,
+  splitConnectedDiagnoses,
   shouldApplyTemplateDiagnosis,
   cleanMedCertAddress,
   medCertFeeAddOn,
@@ -42,7 +43,11 @@ test('E1 auto-fills known medical-certificate fields; doctor only types recs / e
   assert.equal(patientAddressFromProfile('', 'Cebu'), 'Cebu');
   assert.equal(patientAddressFromProfile(null, null), '');
   assert.equal(examinedAtFromClinic('Grace Medical Clinic', '3ML Quezon National Highway, Buaya, Lapu-Lapu City'), 'Grace Medical Clinic, 3ML Quezon National Highway, Buaya, Lapu-Lapu City');
-  assert.equal(diagnosisTextFromConsult(['Asthma', 'URI'], 'fallback'), 'Asthma; URI');
+  assert.equal(diagnosisTextFromConsult(['Asthma', 'URI'], 'fallback'), '1) Asthma\n2) URI'); // 2026-12-01: each on its own numbered line (was 'Asthma; URI')
+  assert.equal(diagnosisTextFromConsult(['1) Asthma', ' URI ', '']), '1) Asthma\n2) URI');
+  assert.equal(diagnosisTextFromConsult(['Asthma']), 'Asthma');
+  assert.equal(splitConnectedDiagnoses('Asthma; URI', ['asthma', 'URI', 'AGE']), '1) Asthma\n2) URI'); // an old saved certificate
+  assert.equal(splitConnectedDiagnoses('Seen for fever; advised rest', ['Asthma']), 'Seen for fever; advised rest');
   assert.equal(diagnosisTextFromConsult([], '  Assessment only  '), 'Assessment only');
   assert.equal(diagnosisTextFromConsult([], ''), '');
 });

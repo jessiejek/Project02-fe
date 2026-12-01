@@ -45,7 +45,7 @@ async function renderCanvas(bodyHtml: string, wMm: number, hMm: number): Promise
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"><foreignObject width="100%" height="100%">' +
     '<div xmlns="http://www.w3.org/1999/xhtml" class="pagebox" style="width:' + w + "px;height:" + h + 'px;overflow:hidden;background:#fff;box-sizing:border-box">' +
-    "<style>" + css.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "\n.form{box-shadow:none!important;margin:0!important}</style>" +
+    "<style>" + css.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "\n.pagebox{background:#fff!important;padding:0!important}\n.form{box-shadow:none!important;margin:0!important}</style>" + //JJQR - AI (2026-12-01) - why: the screen preview (grey background, 18px padding, both !important) was printed too: a grey strip, the sheet shifted, right and bottom edges cut //JJQR - END
     inner + "</div></foreignObject></svg>";
   const img = new Image();
   await new Promise<void>((resolve, reject) => {
@@ -71,8 +71,11 @@ function ascii(s: string): Uint8Array {
   return out;
 }
 
-/** A one-page PDF whose page is exactly wMm x hMm and whose only content is the JPEG. */
-export function jpegToPdf(jpeg: Uint8Array, pxW: number, pxH: number, wMm: number, hMm: number): Blob {
+//JJQR - AI (2026-12-01) - why: owner: "check page 2 of all pdfs": the iPad PDF had only page 1 of a long prescription; now one page per picture
+export interface PdfPicture { jpeg: Uint8Array; pxW: number; pxH: number }
+
+/** A PDF with one page per picture; every page is exactly wMm x hMm. */
+export function jpegsToPdf(pics: PdfPicture[], wMm: number, hMm: number): Blob {
   const ptW = (wMm / 25.4) * 72;
   const ptH = (hMm / 25.4) * 72;
   const parts: Uint8Array[] = [];
@@ -89,26 +92,46 @@ export function jpegToPdf(jpeg: Uint8Array, pxW: number, pxH: number, wMm: numbe
   };
   push(ascii("%PDF-1.4\n"));
   obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
-  obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-  obj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + ptW.toFixed(2) + " " + ptH.toFixed(2) + "] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
-  obj(4, "<< /Type /XObject /Subtype /Image /Width " + pxW + " /Height " + pxH + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length %LEN% >>", jpeg);
-  obj(5, "<< /Length %LEN% >>", ascii("q " + ptW.toFixed(2) + " 0 0 " + ptH.toFixed(2) + " 0 0 cm /Im0 Do Q"));
+  // page i uses three objects: 3 + 3i (page), 4 + 3i (picture), 5 + 3i (what to draw)
+  const kids: string[] = [];
+  for (let i = 0; i < pics.length; i++) kids.push(3 + 3 * i + " 0 R");
+  obj(2, "<< /Type /Pages /Kids [" + kids.join(" ") + "] /Count " + pics.length + " >>");
+  for (let i = 0; i < pics.length; i++) {
+    const n = 3 + 3 * i;
+    const pic = pics[i];
+    obj(n, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + ptW.toFixed(2) + " " + ptH.toFixed(2) + "] /Resources << /XObject << /Im0 " + (n + 1) + " 0 R >> >> /Contents " + (n + 2) + " 0 R >>");
+    obj(n + 1, "<< /Type /XObject /Subtype /Image /Width " + pic.pxW + " /Height " + pic.pxH + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length %LEN% >>", pic.jpeg);
+    obj(n + 2, "<< /Length %LEN% >>", ascii("q " + ptW.toFixed(2) + " 0 0 " + ptH.toFixed(2) + " 0 0 cm /Im0 Do Q"));
+  }
   const xref = length;
-  let table = "xref\n0 6\n0000000000 65535 f \n";
-  for (let n = 1; n <= 5; n++) table += String(offsets[n]).padStart(10, "0") + " 00000 n \n";
-  push(ascii(table + "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n"));
+  const count = 3 + 3 * pics.length;
+  let table = "xref\n0 " + count + "\n0000000000 65535 f \n";
+  for (let n = 1; n < count; n++) table += String(offsets[n]).padStart(10, "0") + " 00000 n \n";
+  push(ascii(table + "trailer\n<< /Size " + count + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n"));
   const all = new Uint8Array(length);
   let at = 0;
   for (const p of parts) { all.set(p, at); at += p.length; }
   return new Blob([all], { type: "application/pdf" });
 }
 
-/** The printed fragment as an A5 (or any size) PDF. */
+//JJQR - END
+
+/** The printed fragment as an A5 (or any size) PDF: one page per .form sheet. */
 export async function htmlToPdf(bodyHtml: string, wMm = 148, hMm = 210): Promise<Blob> {
-  const canvas = await renderCanvas(bodyHtml, wMm, hMm);
-  const jpegBlob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("no image"))), "image/jpeg", 0.93));
-  const jpeg = new Uint8Array(await jpegBlob.arrayBuffer());
-  return jpegToPdf(jpeg, canvas.width, canvas.height, wMm, hMm);
+  //JJQR - AI (2026-12-01) - why: every sheet of a long form is its own page (the styles travel with each one); drawn one after the other to keep the iPad's memory low
+  const doc = new DOMParser().parseFromString("<!doctype html><html><body>" + bodyHtml + "</body></html>", "text/html");
+  const forms = Array.from(doc.querySelectorAll(".form"));
+  const styles = Array.from(doc.querySelectorAll("style")).map((s) => s.outerHTML).join("");
+  const sheets = forms.length > 1 ? forms.map((f) => styles + f.outerHTML) : [bodyHtml];
+  const pics: PdfPicture[] = [];
+  for (const sheet of sheets) {
+    const canvas = await renderCanvas(sheet, wMm, hMm);
+    const jpegBlob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("no image"))), "image/jpeg", 0.93));
+    pics.push({ jpeg: new Uint8Array(await jpegBlob.arrayBuffer()), pxW: canvas.width, pxH: canvas.height });
+    canvas.width = canvas.height = 0; // give the picture memory back
+  }
+  return jpegsToPdf(pics, wMm, hMm);
+  //JJQR - END
 }
 //JJQR - END

@@ -1,3 +1,4 @@
+import { loadPrintPolicy, printBlockedMessage, withBackgroundLayer, type PrintKind } from "@/lib/print-policy"; //JJQR - AI (2026-12-01) - why: slips and receipts follow the Admin's printing settings too //JJQR - END
 import { takeReservedPrintWindow } from "@/lib/print-window"; //JJQR - AI (2026-11-25) - iPad: the window opened in the tap //JJQR - END
 /**
  * Open a focused print window. Returns false if the browser blocked popups.
@@ -9,9 +10,20 @@ import { takeReservedPrintWindow } from "@/lib/print-window"; //JJQR - AI (2026-
 export function printHtml(
   title: string,
   bodyHtml: string,
-  opts?: { brand?: string | null; bare?: boolean },
+  opts?: { brand?: string | null; bare?: boolean; kind?: PrintKind; repeatHeader?: boolean },
 ): boolean {
   const bare = Boolean(opts && opts.bare);
+  //JJQR - AI (2026-12-01) - why: owner: web must print like the desktop: "printing off" and a switched-off queue slip / receipt stop here, and their background picture is used (the three clinic forms do this in printForm)
+  if (!bare) {
+    void loadPrintPolicy();
+    const blocked = printBlockedMessage(opts?.kind, opts?.kind === "queue_slip" ? "Queue slip" : opts?.kind === "receipt" ? "Receipt" : title);
+    if (blocked) {
+      if (typeof window !== "undefined") window.alert(blocked);
+      return true; // handled
+    }
+    if (opts?.kind) bodyHtml = withBackgroundLayer(opts.kind, bodyHtml);
+  }
+  //JJQR - END
   const brand = bare ? null : opts && "brand" in opts ? opts.brand : "Dr. Grace Gavino Clinic";
   //JJQR - AI (Nov 21, 2026) - the desktop "clinic node" (built with NEXT_PUBLIC_LOCAL_NODE=1) prints through a hidden frame INSIDE the page: an embedded webview (WKWebView on a Mac, WebView2 on
   // Windows) handles pop-up windows unpredictably, while a same-page frame prints the same on every one. The browser version keeps the pop-up exactly as before.
@@ -55,17 +67,34 @@ export function printHtml(
     .slip .queue { font-size: 28px; font-weight: 700; color: #00685f; margin: 8px 0; }
     .brand { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #6d7a77; margin-bottom: 12px; }`;
 
+  //JJQR - AI (2026-12-01) - why: owner: "check page 2 of all pdfs": a long list had the clinic name on page 1 only and cut a record in two. repeatHeader = clinic name and title on every page (a table head repeats), "Page 1 of 3" at the foot, records kept whole.
+  const pageCss = opts?.repeatHeader
+    ? `
+    @page { margin: 16mm 16mm 20mm; @bottom-center { content: "Page " counter(page) " of " counter(pages); font-family: system-ui, sans-serif; font-size: 10px; color: #6d7a77; } }
+    .pages { width: 100%; border-collapse: collapse; }
+    .pages > thead > tr > td, .pages > tbody > tr > td { padding: 0; border: 0; }
+    .pages > thead .brand { margin-bottom: 2px; }
+    .pages > thead .run { font-size: 11px; color: #3d4947; border-bottom: 1px solid #bcc9c6; padding-bottom: 6px; margin-bottom: 10px; }
+    .card, .pages tbody table tr { break-inside: avoid; page-break-inside: avoid; }`
+    : "";
+  if (opts?.repeatHeader) {
+    bodyHtml =
+      '<table class="pages"><thead><tr><td>' + (brand ? '<div class="brand">' + escapeHtml(brand) + "</div>" : "") +
+      '<div class="run">' + escapeHtml(title) + "</div></td></tr></thead><tbody><tr><td>" + bodyHtml + "</td></tr></tbody></table>";
+  }
+  //JJQR - END
+
   const documentHtml = (autoPrint: boolean) => `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>
   <style>
-    ${chromeCss}
+    ${chromeCss}${pageCss}
   </style>
 </head>
 <body>
-  ${brand ? `<div class="brand">${escapeHtml(brand)}</div>` : ""}
+  ${brand && !opts?.repeatHeader ? `<div class="brand">${escapeHtml(brand)}</div>` : ""}
   ${bodyHtml}${autoPrint ? `
   <script>
     window.onload = function () {

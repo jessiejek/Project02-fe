@@ -16,6 +16,9 @@ import { queryDoctorById } from "@/lib/data/doctors";
 import { queryLabOrdersByBooking } from "@/lib/data/labs";
 import { queryLabTestCatalog } from "@/lib/data/lookups";
 import { queryPatientById } from "@/lib/data/patients";
+import { splitConnectedDiagnoses } from "@/lib/clinical/med-cert-fields"; //JJQR - AI (2026-12-01) //JJQR - END
+import { ensurePrintPolicy } from "@/lib/print-policy"; //JJQR - AI (2026-12-01) //JJQR - END
+import { getCertLayouts } from "@/lib/cert-layouts"; //JJQR - AI (2026-12-01) //JJQR - END
 import { printLabRequest, printMedicalCertificate, printPrescription, type PrintClinic, type PrintDoctor, type PrintPatient, type RxLine } from "@/lib/print-forms";
 
 const supabase = null as never;
@@ -107,6 +110,7 @@ export async function printPrescriptionForBooking(
   bookingId: string,
   opts?: { date?: string; items?: RxLine[] },
 ): Promise<boolean> {
+  await ensurePrintPolicy(); //JJQR - AI (2026-12-01) - why: the first print waits for the clinic's printing settings //JJQR - END
   const booking = await queryBookingById(supabase, bookingId);
   if (!booking) return false;
 
@@ -126,6 +130,7 @@ export async function printPrescriptionForBooking(
   if (items.length === 0) return false;
 
   return printPrescription({
+    bookingId,
     clinic: clinicFromRow(clinicRow),
     doctor: doctorFromRow(doctor, doctorName),
     patient: patientFromRow(patient, patientName),
@@ -144,6 +149,7 @@ export async function printLabOrdersForBooking(
     catalog?: { name: string }[];
   },
 ): Promise<boolean> {
+  await ensurePrintPolicy(); //JJQR - AI (2026-12-01) - why: the first print waits for the clinic's printing settings //JJQR - END
   const booking = await queryBookingById(supabase, bookingId);
   if (!booking) return false;
 
@@ -173,6 +179,7 @@ export async function printLabOrdersForBooking(
   }
 
   return printLabRequest({
+    bookingId,
     clinic: clinicFromRow(clinicRow),
     doctor: doctorFromRow(doctor, doctorName),
     patient: patientFromRow(patient, patientName),
@@ -191,6 +198,7 @@ export async function printMedicalCertificateForBooking(bookingId: string): Prom
   const [booking, cert] = await Promise.all([
     queryBookingById(supabase, bookingId),
     queryMedicalCertificateByBooking(supabase, bookingId),
+    ensurePrintPolicy(), //JJQR - AI (2026-12-01) //JJQR - END
   ]);
   if (!booking || !cert) return false;
   const patientName = booking.patients ? `${booking.patients.first_name} ${booking.patients.last_name}`.trim() : "Patient";
@@ -201,7 +209,17 @@ export async function printMedicalCertificateForBooking(bookingId: string): Prom
     queryPatientById(supabase, booking.patient_id),
   ]);
   const d = doctorFromRow(doctor, doctorName);
+  //JJQR - AI (2026-12-01) - why: old saved certificates ("a; b; c") reprint each diagnosis on its own line; her own pick of Paragraph is kept
+  const layouts = getCertLayouts(bookingId);
+  if (cert.diagnosis_text && cert.diagnosis_text.indexOf(";") >= 0 && layouts.diagnosisLayout !== "paragraph") {
+    const consult = await queryConsultationByBooking(supabase, bookingId).catch(() => null);
+    const rows = consult?.consultation_id ? await queryDiagnoses(supabase, consult.consultation_id).catch(() => []) : [];
+    cert.diagnosis_text = splitConnectedDiagnoses(cert.diagnosis_text, rows.flatMap((r) => [r.custom_description, r.icd10_code]));
+  }
+  //JJQR - END
   return printMedicalCertificate({
+    bookingId,
+    ...layouts, //JJQR - AI (2026-12-01) - why: reprint the way she picked ("Print as") while this browser is open, like the desktop //JJQR - END
     clinic: clinicFromRow(clinicRow),
     doctor: { full_name: d.full_name, license_number: d.license_number, ptr_number: d.ptr_number },
     patient: patientFromRow(patient, patientName),

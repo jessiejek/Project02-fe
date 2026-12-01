@@ -111,10 +111,15 @@ import {
 import { queryDoctorById, type DoctorRow } from "@/lib/data/doctors";
 import { queryBookingById } from "@/lib/data/bookings";
 import { printMedicalCertificate } from "@/lib/print-forms";
+import { ensurePrintPolicy } from "@/lib/print-policy"; //JJQR - AI (2026-12-01) - why: web prints like the desktop
+import { setCertLayouts } from "@/lib/cert-layouts";
+import { PtrTick } from "@/components/doctor/PtrTick"; //JJQR - END
+import { recommendationStyleFromText } from "@/lib/print-forms-html"; //JJQR - AI (2026-12-01) - why: Recommendations list //JJQR - END
 import { diagnosisRowsForEdit, diagnosisTextFromRows, diagnosisStyleFromText, diagnosisLayoutFromText, type DiagnosisListStyle, type DiagnosisLayout } from "@/lib/print-forms-html"; //JJQR - AI (2026-11-27) - why: "Each on its own line" rows <-> diagnosis text //JJQR - END
 //JJQR - AI (Nov 20, 2026) E1
 import {
   diagnosisTextFromConsult,
+  splitConnectedDiagnoses, //JJQR - AI (2026-12-01) //JJQR - END
   examinedAtFromClinic,
   patientAddressFromProfile,
   shouldApplyTemplateDiagnosis,
@@ -123,6 +128,7 @@ import {
 //JJQR - END
 import {
   printLabOrdersForBooking,
+  printMedicalCertificateForBooking, //JJQR - AI (2026-12-01) //JJQR - END
   printPrescriptionForBooking,
 } from "@/lib/consult-print";
 import { formatConsultationDiagnosisLabel } from "@/lib/data/clinical";
@@ -1015,26 +1021,20 @@ function ConsultationWorkflow({ bookingId }: { bookingId: string }) {
     //JJQR - AI (Oct 31, 2026)
     return (
       <div className={className ?? "flex flex-wrap gap-sm"}>
-        <Button
-          variant="secondary"
-          loading={printingRx}
-          disabled={!showRx}
-          className={buttonClassName}
-          onClick={() => void runPrintPrescription()}
-        >
-          <Icon name="print" className="text-[16px]" />
-          Print Prescription
+        {/*JJQR - AI (2026-12-01) - why: owner: "if there is printable make it visible, if there is no printable make it noticeable that there is none": solid teal = something to print, grey dashed "No ..." = nothing; same as the desktop, with the certificate */}
+        <Button variant={showRx ? "primary" : "secondary"} loading={printingRx} disabled={!showRx} className={cn(buttonClassName, !showRx && "border-dashed !bg-surface-container !text-on-surface-variant")} onClick={() => void runPrintPrescription()}>
+          {showRx && <Icon name="print" className="text-[16px]" />}
+          {showRx ? "Print Prescription" : "No prescription"}
         </Button>
-        <Button
-          variant="secondary"
-          loading={printingLabs}
-          disabled={!showLabs}
-          className={buttonClassName}
-          onClick={() => void runPrintLabOrders()}
-        >
-          <Icon name="print" className="text-[16px]" />
-          Print Lab Orders
+        <Button variant={showLabs ? "primary" : "secondary"} loading={printingLabs} disabled={!showLabs} className={cn(buttonClassName, !showLabs && "border-dashed !bg-surface-container !text-on-surface-variant")} onClick={() => void runPrintLabOrders()}>
+          {showLabs && <Icon name="print" className="text-[16px]" />}
+          {showLabs ? "Print Lab Orders" : "No lab orders"}
         </Button>
+        <Button variant={certExists ? "primary" : "secondary"} disabled={!certExists} className={cn(buttonClassName, !certExists && "border-dashed !bg-surface-container !text-on-surface-variant")} onClick={() => void printAfterLoading(() => printMedicalCertificateForBooking(bookingId))}>
+          {certExists && <Icon name="print" className="text-[16px]" />}
+          {certExists ? "Print Medical Certificate" : "No medical certificate"}
+        </Button>
+        {/*JJQR - END */}
       </div>
     );
     //JJQR - END
@@ -1339,11 +1339,13 @@ function ConsultationWorkflow({ bookingId }: { bookingId: string }) {
     assessment,
   );
   const [mcDiagnosisDirty, setMcDiagnosisDirty] = useState(false);
-  const mcDiagnosisField = !certExists && !mcDiagnosisDirty ? mcDiagnosisDefault : mcDiagnosis;
+  const [mcDxLayout, setMcDxLayout] = useState<DiagnosisLayout | null>(null); //JJQR - AI (2026-12-01) - moved up, used on the next line //JJQR - END
+  const mcDiagnosisField = !certExists && !mcDiagnosisDirty
+    ? mcDiagnosisDefault
+    : mcDxLayout === "paragraph" ? mcDiagnosis : splitConnectedDiagnoses(mcDiagnosis, diagnoses.map((d) => d.description)); //JJQR - AI (2026-12-01) - why: an old saved certificate ("a; b; c") opens and prints as the list //JJQR - END
   //JJQR - END
   //JJQR - AI (2026-11-27) - why: owner wants a choice under Diagnosis / Impressions: print each diagnosis on its own ruled line (default) or all on one line; kept for this print only (no column for it)
   //JJQR - AI (2026-11-27) - why: owner: "give me paragraph style diagnosis": a third choice, "Paragraph". Until she picks one it is read from the text (numbered/bulleted = lines, ";" = one line, plain = paragraph) and pinned on her first edit so typing never flips the box
-  const [mcDxLayout, setMcDxLayout] = useState<DiagnosisLayout | null>(null);
   const mcDxLayoutView: DiagnosisLayout = mcDxLayout ?? diagnosisLayoutFromText(mcDiagnosisField);
   //JJQR - END
   //JJQR - END
@@ -1362,6 +1364,31 @@ function ConsultationWorkflow({ bookingId }: { bookingId: string }) {
   }
   function focusMcDxRow(i: number) {
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`input[data-dx-row="${i}"]`)?.focus());
+  }
+  //JJQR - END
+
+  //JJQR - AI (2026-12-01) - why: owner: "apila recommendation, bullets pod": Recommendations gets the same "Print as" and "List style" as Diagnosis (empty = List + Bullets; not stored, read back from the text)
+  const [mcRecLayout, setMcRecLayout] = useState<DiagnosisLayout | null>(null);
+  const mcRecLayoutView: DiagnosisLayout = mcRecLayout ?? diagnosisLayoutFromText(mcRecommendations);
+  const [mcRecRows, setMcRecRows] = useState<string[] | null>(null);
+  const [mcRecStyle, setMcRecStyle] = useState<DiagnosisListStyle | null>(null);
+  const mcRecStyleView: DiagnosisListStyle = mcRecStyle ?? recommendationStyleFromText(mcRecommendations);
+  const mcRecRowsView = mcRecRows && diagnosisTextFromRows(mcRecRows, mcRecStyleView) === mcRecommendations ? mcRecRows : diagnosisRowsForEdit(mcRecommendations);
+  function setMcRecRowsAndText(next: string[], style: DiagnosisListStyle = mcRecStyleView) {
+    setMcRecLayout("lines");
+    setMcRecRows(next);
+    setMcRecommendations(diagnosisTextFromRows(next, style));
+  }
+  function pickMcRecLayout(v: DiagnosisLayout) {
+    if (v === mcRecLayoutView) { setMcRecLayout(v); return; }
+    setMcRecLayout(v);
+    setMcRecRows(null);
+    setMcRecStyle(null);
+    // plain text turned into a list gets its bullets right away, so the print matches the rows
+    if (v === "lines" && mcRecommendations.trim()) setMcRecRowsAndText(diagnosisRowsForEdit(mcRecommendations), recommendationStyleFromText(mcRecommendations));
+  }
+  function focusMcRecRow(i: number) {
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`input[data-rec-row="${i}"]`)?.focus());
   }
   //JJQR - END
 
@@ -2248,14 +2275,17 @@ function ConsultationWorkflow({ bookingId }: { bookingId: string }) {
       setCertExists(true);
       followTotal(); //JJQR - AI (Nov 21, 2026) - certificate issued: the fee page ticks it and the amount updates by itself
       setCertSavedAt(new Date().toLocaleTimeString());
+      setCertLayouts(booking.id, { diagnosisLayout: mcDxLayoutView, recommendationsLayout: mcRecommendations.trim() ? mcRecLayoutView : undefined }); //JJQR - AI (2026-12-01) - why: reprints look the same //JJQR - END
       if (mode === "amend") setAmendSnapshot(currentFormSnapshot());
       if (!printAfter) return;
       //JJQR - END
       const [doc, pat] = await Promise.all([
         queryDoctorById(supabase, booking.doctorId),
         queryPatientById(supabase, booking.patientId),
+        ensurePrintPolicy(), //JJQR - AI (2026-12-01) //JJQR - END
       ]);
       printMedicalCertificate({
+        bookingId: booking.id, //JJQR - AI (2026-12-01) - why: PTR tick //JJQR - END
         clinic: {
           clinic_name: clinicRow.clinic_name,
           address: clinicRow.address,
@@ -2274,6 +2304,8 @@ function ConsultationWorkflow({ bookingId }: { bookingId: string }) {
           address: pat?.address ?? null,
         },
         cert,
+        // an empty box prints the Plan instead, so the Plan's own text decides
+        recommendationsLayout: mcRecommendations.trim() ? mcRecLayoutView : undefined, //JJQR - AI (2026-12-01) - why: "Print as" under Recommendations //JJQR - END
         diagnosisLayout: mcDxLayoutView, //JJQR - AI (2026-11-27) - why: "Print as" choice under Diagnosis / Impressions //JJQR - END
       });
     } finally {
@@ -2707,6 +2739,9 @@ Return to patient queue
               </p>
             </div>
             <div className="flex flex-wrap gap-sm">
+              {/*JJQR - AI (2026-12-01) - why: completed visit: one tick for all three documents, left of the buttons, same as the desktop */}
+              <PtrTick bookingId={booking.id} kinds={["prescription", "lab_request", "medical_certificate"]} />
+              {/*JJQR - END */}
               {consultPrintButtons()}
               <Button variant="secondary" onClick={() => setAmendHistoryOpen(true)}>
                 History
@@ -2968,7 +3003,9 @@ Return to patient queue
             )}
             {/*JJQR - END */}
             {/*JJQR - AI (Nov 20, 2026) - print bar follows live Rx items */}
-            {(effectiveRxItems.length > 0 || labOrders.length > 0) && consultPrintButtons("contents", "!px-sm !py-sm")}
+            {/*JJQR - AI (2026-12-01) - why: always shown, so "none" is noticeable (was hidden when there was no prescription or lab order) */}
+            {consultPrintButtons("contents", "!px-sm !py-sm")}
+            {/*JJQR - END */}
             {/*JJQR - END */}
             {mode === "amend" && <Button variant="secondary" className="!px-sm !py-sm" onClick={requestCancelAmend}>Cancel amendment</Button>}
           </div>
@@ -3053,12 +3090,19 @@ Return to patient queue
                       {/*JJQR - END */}
                     </h2>
                     {/*JJQR - AI (Nov 25, 2026) - owner (desktop parity): "Upload results" sits in the Lab Orders title bar (right) */}
+                    {/*JJQR - AI (2026-12-01) - why: "Include PTR in print" on the right of the Prescription, Lab Orders (after Upload results) and Medical Certificate title bars, same as the desktop */}
+                    <div className="flex flex-wrap items-center justify-end gap-md">
                     {i === 4 && booking && (
                       <Button onClick={() => setLabUploadOpen(true)}>
                         <Icon name="upload_file" className="text-[16px]" />
                         Upload results
                       </Button>
                     )}
+                    {(i === 3 || i === 4 || i === 7) && booking && (
+                      <PtrTick bookingId={booking.id} kinds={[i === 3 ? "prescription" : i === 4 ? "lab_request" : "medical_certificate"]} />
+                    )}
+                    </div>
+                    {/*JJQR - END */}
                     {/*JJQR - END */}
                   </div>
 
@@ -3657,7 +3701,16 @@ Return to patient queue
                                 key={v}
                                 type="button"
                                 aria-pressed={mcDxLayoutView === v}
-                                onClick={() => { setMcDxLayout(v); setMcDxRows(null); setMcDxStyle(null); }}
+                                onClick={() => {
+                                  const changed = v !== mcDxLayoutView;
+                                  setMcDxLayout(v); setMcDxRows(null); setMcDxStyle(null);
+                                  //JJQR - AI (2026-12-01) - why: picking List turns connected text ("a; b; c") into "1) a / 2) b" right away, so the print matches the rows (same as Recommendations)
+                                  if (changed && v === "lines" && mcDiagnosisField.trim()) {
+                                    setMcDiagnosisDirty(true);
+                                    setMcDiagnosis(diagnosisTextFromRows(diagnosisRowsForEdit(mcDiagnosisField), diagnosisStyleFromText(mcDiagnosisField)));
+                                  }
+                                  //JJQR - END
+                                }}
                                 className={cn(
                                   "min-h-8 rounded-[6px] px-md py-xs text-label-md font-medium transition-colors",
                                   mcDxLayoutView === v ? "bg-surface-container-lowest text-primary shadow-sm" : "text-on-surface-variant hover:text-on-surface",
@@ -3738,13 +3791,93 @@ Return to patient queue
                         )}
                       </div>
                       {/*JJQR - END */}
-                      <textarea
-                        value={mcRecommendations}
-                        onChange={(e) => setMcRecommendations(e.target.value)}
-                        placeholder={plan ? `Recommendations (default: “${plan}”)` : "Recommendations"}
-                        rows={2}
-                        className="w-full rounded-lg border border-outline-variant p-md text-body-md"
-                      />
+                      {/*JJQR - AI (2026-12-01) - why: owner: "apila recommendation, bullets pod": label, "Print as" (Paragraph | List), "List style" (Numbers | Bullets) and rows, same as Diagnosis */}
+                      <div className="block min-w-0 flex-1 space-y-xs">
+                        <span className="text-label-md font-medium text-on-surface">Recommendations</span>
+                        <div className="flex flex-wrap items-center gap-sm">
+                          <span className="text-label-md font-medium text-on-surface-variant">Print as</span>
+                          <div role="group" aria-label="Print recommendations as" className="inline-flex rounded-lg border border-outline-variant bg-surface-container p-[3px]">
+                            {(["paragraph", "lines"] as const).map((v) => (
+                              <button
+                                key={v}
+                                type="button"
+                                aria-pressed={mcRecLayoutView === v}
+                                onClick={() => pickMcRecLayout(v)}
+                                className={cn(
+                                  "min-h-8 rounded-[6px] px-md py-xs text-label-md font-medium transition-colors",
+                                  mcRecLayoutView === v ? "bg-surface-container-lowest text-primary shadow-sm" : "text-on-surface-variant hover:text-on-surface",
+                                )}
+                              >
+                                {v === "lines" ? "List" : "Paragraph"}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        {mcRecLayoutView === "lines" ? (
+                          <>
+                            <div className="flex flex-wrap items-center gap-sm">
+                              <span className="text-label-md font-medium text-on-surface-variant">List style</span>
+                              <div role="group" aria-label="Recommendations list style" className="inline-flex rounded-lg border border-outline-variant bg-surface-container p-[3px]">
+                                {(["numbers", "bullets"] as const).map((v) => (
+                                  <button
+                                    key={v}
+                                    type="button"
+                                    aria-pressed={mcRecStyleView === v}
+                                    onClick={() => { setMcRecStyle(v); setMcRecRowsAndText(mcRecRowsView, v); }}
+                                    className={cn(
+                                      "min-h-8 rounded-[6px] px-md py-xs text-label-md font-medium transition-colors",
+                                      mcRecStyleView === v ? "bg-surface-container-lowest text-primary shadow-sm" : "text-on-surface-variant hover:text-on-surface",
+                                    )}
+                                  >
+                                    {v === "numbers" ? "Numbers" : "Bullets"}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <ul className="space-y-xs" aria-label="Recommendations, one per line">
+                              {mcRecRowsView.map((row, i) => (
+                                <li key={i} className="flex items-center gap-sm">
+                                  <span aria-hidden="true" className={cn("w-6 shrink-0 text-center text-on-surface-variant", mcRecStyleView === "bullets" ? "text-title-md" : "text-label-md font-medium")}>{mcRecStyleView === "bullets" ? "•" : `${i + 1}.`}</span>
+                                  <input
+                                    data-rec-row={i}
+                                    value={row}
+                                    aria-label={`Recommendation ${i + 1}`}
+                                    placeholder={i === 0 ? (plan ? `Recommendation (default: “${plan}”)` : "Recommendation") : ""}
+                                    onChange={(e) => setMcRecRowsAndText(mcRecRowsView.map((r, k) => (k === i ? e.target.value : r)))}
+                                    onKeyDown={(e) => {
+                                      if (e.key !== "Enter") return;
+                                      e.preventDefault();
+                                      if (i === mcRecRowsView.length - 1) setMcRecRowsAndText([...mcRecRowsView, ""]);
+                                      focusMcRecRow(i + 1);
+                                    }}
+                                    className="w-full rounded-lg border border-outline-variant px-md py-sm text-body-md"
+                                  />
+                                </li>
+                              ))}
+                            </ul>
+                            <button
+                              type="button"
+                              onClick={() => { setMcRecRowsAndText([...mcRecRowsView, ""]); focusMcRecRow(mcRecRowsView.length); }}
+                              className="ml-8 text-label-md font-medium text-primary hover:underline"
+                            >
+                              + Add line
+                            </button>
+                          </>
+                        ) : (
+                          <textarea
+                            value={mcRecommendations}
+                            aria-label="Recommendations"
+                            onChange={(e) => {
+                              if (mcRecLayout === null) setMcRecLayout("paragraph"); // typing "1)" or emptying the box must not switch it
+                              setMcRecommendations(e.target.value);
+                            }}
+                            placeholder={plan ? `Recommendations (default: “${plan}”)` : "Recommendations"}
+                            rows={6}
+                            className="w-full rounded-lg border border-outline-variant p-md text-body-md"
+                          />
+                        )}
+                      </div>
+                      {/*JJQR - END */}
                       <div className="grid grid-cols-1 gap-sm sm:grid-cols-2">
                         <label className="block min-w-0 flex-1 space-y-xs"><span className="text-label-md font-medium text-on-surface">Purpose exception (the &ldquo;except ___&rdquo; blank)</span><input
                           value={mcPurposeException}

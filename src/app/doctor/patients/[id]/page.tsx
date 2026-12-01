@@ -19,6 +19,7 @@ import { useSession } from "@/components/providers/SessionProvider";
 import { queryConsultations, queryRxGroups, queryVitalReadings, deleteRxGroup } from "@/lib/data/clinical";
 import { queryVitalFieldTemplates } from "@/lib/data/lookups";
 import { queryPatientById } from "@/lib/data/patients";
+import { ensurePrintPolicy } from "@/lib/print-policy"; //JJQR - AI (2026-12-01) //JJQR - END
 import { queryBookings } from "@/lib/data/bookings";
 import { openPatientFile, queryPatientDocuments, queryPatientLabResults, queryVaccinations } from "@/lib/data/patientFiles"; //JJQR - AI (Nov 25, 2026) - openPatientFile: Open a visit's file from the chart //JJQR - END
 //JJQR - AI (Nov 25, 2026) - desktop parity: upload to one visit + Reprint
@@ -799,11 +800,16 @@ function DoctorPatientDetailWorkflow({ id }: { id: string }) {
               //JJQR - END
               //JJQR - AI (Oct 31, 2026)
               const supabase = null as never;
-              const [clinic, doctor] = await Promise.all([
+              //JJQR - AI (2026-12-01) - why: the desktop prints the patient's address and the VISIT date; the web left the address out and used the day it was typed
+              const [clinic, doctor, fullPatient] = await Promise.all([
                 queryClinicSettings(supabase),
                 queryDoctorById(supabase, printPreviewGroup.doctorId || doctorId),
+                queryPatientById(supabase, patient.id).catch(() => null),
+                ensurePrintPolicy(),
               ]);
+              //JJQR - END
               return printPrescription({
+                bookingId: printPreviewGroup.bookingId, //JJQR - AI (2026-12-01) - why: PTR tick //JJQR - END
                 clinic: clinic
                   ? {
                       clinic_name: clinic.clinic_name,
@@ -822,7 +828,7 @@ function DoctorPatientDetailWorkflow({ id }: { id: string }) {
                   patient_code: patient.patientCode,
                   date_of_birth: patient.dateOfBirth,
                   sex: patient.sex,
-                  address: null,
+                  address: fullPatient?.address ?? null, //JJQR - AI (2026-12-01) //JJQR - END
                 },
                 items: printPreviewGroup.items.map((item) => ({
                   generic_name: item.genericName,
@@ -840,7 +846,7 @@ function DoctorPatientDetailWorkflow({ id }: { id: string }) {
                   is_controlled_substance: item.isControlledSubstance,
                   route: item.route ?? null,
                 })),
-                date: printPreviewGroup.createdAt,
+                date: patientBookings.find((b) => b.id === printPreviewGroup.bookingId)?.appointmentDate ?? printPreviewGroup.createdAt, //JJQR - AI (2026-12-01) //JJQR - END
               });
               //JJQR - END
               //JJQR - AI (2026-11-25) - iPad Safari: open the print window in the tap, then load the data (lib/print-window.ts)
