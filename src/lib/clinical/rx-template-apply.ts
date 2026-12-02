@@ -36,7 +36,7 @@ export interface RxApplyPlan {
 
 /**
  * Decide which template medicines go onto the prescription. Keeps every field of each line
- * (route defaults to PO like before); skips duplicates (against the list and within the batch),
+ * (route is kept as saved, blank stays blank); skips duplicates (against the list and within the batch),
  * allergy conflicts and hard drug-safety blocks, and records why so the doctor is told.
  */
 export function planTemplateApply(
@@ -69,7 +69,7 @@ export function planTemplateApply(
     }
     const warn = alerts.find((a) => a.level === "warn");
     if (warn) plan.warnings.push(warn.message);
-    plan.toAdd.push({ ...item, id: opts.newId(), route: item.route ?? "PO" });
+    plan.toAdd.push({ ...item, id: opts.newId() });
     names.push(item.genericName);
   }
   return plan;

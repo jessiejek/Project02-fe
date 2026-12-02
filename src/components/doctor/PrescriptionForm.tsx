@@ -125,7 +125,6 @@ function instructionHasDurationLike(text: string): boolean {
 }
 export function itemPrintSigComplete(item: PrescriptionLineItem): boolean {
   if (!item.dosage?.trim()) return false;
-  if (!item.route?.trim()) return false;
   const hasFreq = !!(item.timing?.trim()) || instructionHasFrequencyLike(item.instruction ?? "");
   if (!hasFreq) return false;
   return (
@@ -231,13 +230,14 @@ function EditLineItemModal({ item, onClose, onSave }: EditLineItemModalProps) {
   const [durationValue, setDurationValue] = useState(item?.durationValue ? String(item.durationValue) : "");
   const [indication, setIndication] = useState(item?.indication ?? "");
   const [instruction, setInstruction] = useState(item?.instruction ?? "");
+  const [route, setRoute] = useState(item?.route ?? ""); //JJQR - AI (Dec 2, 2026) - doctor: see and clear the Route when editing //JJQR - END
   //JJQR - AI (Nov 20, 2026)
   const [asNeeded, setAsNeeded] = useState(item?.asNeeded === true);
   const mealTouched = useRef(item?.mealRelation != null);
   const timesTouched = useRef(!!(item?.timing && item.timing.trim()));
   const asNeededTouched = useRef(typeof item?.asNeeded === "boolean");
   function applySigSuggest(nextInstruction: string) {
-    const suggested = suggestFromSig({ instruction: nextInstruction, route: item?.route });
+    const suggested = suggestFromSig({ instruction: nextInstruction, route });
     if (!mealTouched.current) setMealRelation(suggested.meal);
     if (!timesTouched.current) setTimingSlots(suggested.slots);
     if (!asNeededTouched.current) setAsNeeded(suggested.asNeeded);
@@ -259,6 +259,7 @@ function EditLineItemModal({ item, onClose, onSave }: EditLineItemModalProps) {
       durationValue: durationKind === "Days" || durationKind === "Weeks" ? Number(durationValue) || null : null,
       indication: indication.trim() || null,
       instruction,
+      route: route.trim(), //JJQR - AI (Dec 2, 2026) - empty = nothing prints //JJQR - END
       //JJQR - AI (Nov 20, 2026)
       asNeeded,
       //JJQR - END
@@ -283,6 +284,9 @@ function EditLineItemModal({ item, onClose, onSave }: EditLineItemModalProps) {
         <label className="block min-w-0 space-y-xs"><span className="text-label-md font-medium text-on-surface">Medication</span><input value={genericName} onChange={(e) => setGenericName(e.target.value)} placeholder="Medication — pick from the list or just type it" className="w-full rounded-lg border border-outline-variant px-md py-sm" /></label>
         <label className="block min-w-0 space-y-xs"><span className="text-label-md font-medium text-on-surface">Dosage / strength</span><input value={dosage} onChange={(e) => setDosage(e.target.value)} placeholder="Dosage / strength" className="w-full rounded-lg border border-outline-variant px-md py-sm" /></label>
         <label className="block min-w-0 space-y-xs"><span className="text-label-md font-medium text-on-surface">Quantity</span><input value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="# Quantity (e.g. 30, 1 box)" className="w-full rounded-lg border border-outline-variant px-md py-sm" /></label>
+        {/* JJQR - AI (Dec 2, 2026) */}
+        <label className="block min-w-0 space-y-xs"><span className="text-label-md font-medium text-on-surface">Route</span><input value={route} onChange={(e) => setRoute(e.target.value)} placeholder="Route (leave empty for none)" className="w-full rounded-lg border border-outline-variant px-md py-sm" /></label>
+        {/* JJQR - END */}
 
         {/* JJQR - AI (Nov 20, 2026) */}
         <RxTimingFields
@@ -399,7 +403,7 @@ function NewRxTab({ medicines, onAdd }: NewRxTabProps) {
   const [instructions, setInstructions] = useState("");
   const [addToFavorites, setAddToFavorites] = useState(false);
   //JJQR - AI (Oct 31, 2026)
-  const [route, setRoute] = useState("PO");
+  const [route, setRoute] = useState(""); //JJQR - AI (Dec 2, 2026) - doctor: Route starts blank (creams / ointments) //JJQR - END
   //JJQR - END
   //JJQR - AI (Nov 20, 2026)
   const [asNeeded, setAsNeeded] = useState(false);
@@ -436,7 +440,7 @@ function NewRxTab({ medicines, onAdd }: NewRxTabProps) {
     setIndication("");
     setInstructions("");
     setAddToFavorites(false);
-    setRoute("PO");
+    setRoute("");
     //JJQR - AI (Nov 20, 2026)
     setAsNeeded(false);
     mealTouched.current = false;
@@ -460,7 +464,7 @@ function NewRxTab({ medicines, onAdd }: NewRxTabProps) {
         durationValue: durationKind === "Days" || durationKind === "Weeks" ? Number(durationValue) || null : null,
         indication: indication.trim() || null,
         //JJQR - AI (Oct 31, 2026)
-        route: route.trim() || "PO",
+        route: route.trim(),
         //JJQR - END
         //JJQR - AI (Nov 20, 2026)
         asNeeded,
@@ -522,7 +526,7 @@ function NewRxTab({ medicines, onAdd }: NewRxTabProps) {
         //JJQR - AI (Nov 20, 2026)
         applySigSuggest(instructions, next);
         //JJQR - END
-      }} placeholder="Route (e.g. PO)" className="min-h-[44px] w-full rounded-lg border border-outline-variant px-md py-sm" /></label>
+      }} placeholder="Route (leave empty for none)" className="min-h-[44px] w-full rounded-lg border border-outline-variant px-md py-sm" /></label>
       {/* JJQR - END */}
 
       {/* JJQR - AI (Nov 20, 2026) */}
@@ -1239,7 +1243,7 @@ function PrescriptionForm({ mode, patientName, patientId, doctorId, bookingId, g
     }
     if (!items.every(itemPrintSigComplete)) {
       setPrintSigError(true);
-      showToast("error", "Complete dose, route, frequency, and duration (sig) before printing.");
+      showToast("error", "Complete dose, frequency, and duration (sig) before printing.");
       return;
     }
     setPrintSigError(false);
@@ -1346,7 +1350,7 @@ function PrescriptionForm({ mode, patientName, patientId, doctorId, bookingId, g
         </div>
       </div>
       {printSigError && (
-        <p className="text-label-md text-error">Complete dose, route, frequency, and duration (sig) before printing.</p>
+        <p className="text-label-md text-error">Complete dose, frequency, and duration (sig) before printing.</p>
       )}
       {safetyAlerts.length > 0 && (
         <ul className="space-y-xs rounded-lg border border-status-warning-border bg-status-warning-surface px-md py-sm text-label-sm text-status-warning">

@@ -40,7 +40,7 @@ interface LineDraft {
 
 let lineSeq = 0;
 const newKey = () => `l${++lineSeq}`;
-const blankLine = (): LineDraft => ({ key: newKey(), medicineId: "", genericName: "", dosage: "", quantity: "", instruction: "", isControlled: false, route: "PO", meal: null, timing: [], durationKind: null, durationValue: "", indication: "", asNeeded: null });
+const blankLine = (): LineDraft => ({ key: newKey(), medicineId: "", genericName: "", dosage: "", quantity: "", instruction: "", isControlled: false, route: "", meal: null, timing: [], durationKind: null, durationValue: "", indication: "", asNeeded: null });
 
 function fromItem(i: RxItem): LineDraft {
   const kind = i.duration_kind === "Maintain" || i.duration_kind === "Days" || i.duration_kind === "Weeks" ? i.duration_kind : null;
@@ -52,7 +52,7 @@ function fromItem(i: RxItem): LineDraft {
     quantity: i.quantity,
     instruction: i.instruction ?? "",
     isControlled: !!i.is_controlled_substance,
-    route: i.route || "PO",
+    route: i.route || "",
     meal: i.meal_relation === "Before" || i.meal_relation === "After" ? i.meal_relation : null,
     timing: (i.timing ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     durationKind: kind,
@@ -277,6 +277,7 @@ function RxEditor({ ctx, row }: { ctx: TabCtx; row: RxTemplateRow | null }) {
               </div>
               <Field label="Route">
                 <select className={inputCls} value={l.route} onChange={(e) => patch(l.key, { route: e.target.value })}>
+                  <option value="">(none)</option>
                   {ROUTES.map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
               </Field>

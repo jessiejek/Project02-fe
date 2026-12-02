@@ -17,13 +17,13 @@ const item = (genericName, extra = {}) => ({ id: 'tpl-' + genericName, rxId: 'm-
 let n = 0;
 const base = { allergyConflict: () => null, safety: () => [], newId: () => `new-${++n}` };
 
-test('template -> Rx: every medicine is added with every field, fresh ids, route defaults to PO', () => {
+test('template -> Rx: every medicine is added with every field, fresh ids, a blank route stays blank', () => {
   const full = item('Amoxicillin', { route: 'IV', mealRelation: 'After', timing: 'Breakfast,Dinner', durationKind: 'Days', durationValue: 7, indication: 'UTI', isControlledSubstance: false });
   const plan = planTemplateApply([full, item('Paracetamol')], [], base);
   assert.equal(plan.toAdd.length, 2);
   assert.deepEqual({ ...plain(plan.toAdd[0]), id: undefined }, { ...full, id: undefined });
   assert.notEqual(plan.toAdd[0].id, full.id);
-  assert.equal(plan.toAdd[1].route, 'PO');
+  assert.ok(!plan.toAdd[1].route);
   assert.equal(plan.skipped.length, 0);
 });
 
