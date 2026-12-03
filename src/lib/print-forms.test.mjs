@@ -1089,3 +1089,10 @@ test("long certificate and lab request: every page has header, footer and page n
   for (let i = 1; i <= 60; i++) assert.equal(n(lab, "Q" + i + "x"), 1);
 });
 //JJQR - END
+
+//JJQR - AI (2026-12-04) - why: a sheet exactly as tall as the paper printed a blank page after every sheet of a long prescription
+test("printed sheets are a little shorter than the paper (no blank pages)", () => {
+  const html = buildPrescriptionHtml({ origin: ORIGIN, pageSize: PAGE_A5, doctor, patient: { full_name: "A", sex: "Female", address: "B" }, age: "1", date: "d", items: [], nextAppointment: "" });
+  assert.ok(html.includes("height: calc(210mm - 0.5mm) !important;"));
+});
+//JJQR - END
