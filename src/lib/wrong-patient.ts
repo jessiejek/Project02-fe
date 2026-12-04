@@ -123,7 +123,7 @@ export function movesSummary(p: Pick<ReassignPreview, "counts" | "payment_status
 export function slipHtml(x: { queueNumber: string; patientName: string; patientCode: string; date: string }, esc: (s: string) => string): string {
   return `<div class="slip">
     <div class="queue">${esc(x.queueNumber)}</div>
-    <p><strong>${esc(x.patientName)}</strong> (${esc(x.patientCode)})</p>
+    <p><strong class="pt">${esc(x.patientName)}</strong> (${esc(x.patientCode)})</p>
     <p class="muted">${esc(x.date)}</p>
     <p class="muted">Reprinted after correcting the patient</p>
   </div>`;

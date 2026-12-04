@@ -289,7 +289,7 @@ export default function AdminBookingDetailPage({ params }: { params: Promise<{ i
                     `<h1>Appointment Summary</h1>
                      <p class="meta">${escapeHtml(booking.appointmentDate)} · ${escapeHtml(booking.status)}</p>
                      <div class="card">
-                       <p><strong>Patient:</strong> ${escapeHtml(booking.patientName)} (${escapeHtml(booking.patientCode)})</p>
+                       <p><strong>Patient:</strong> <strong class="pt">${escapeHtml(booking.patientName)}</strong> (${escapeHtml(booking.patientCode)})</p>
                        <p><strong>Doctor:</strong> ${escapeHtml(booking.doctorName)} — ${escapeHtml(booking.doctorSpecialization)}</p>
                        <p><strong>Amount due:</strong> ₱${escapeHtml(String(booking.amountDue))}</p>
                        <p><strong>Payment:</strong> ${escapeHtml(booking.paymentStatus)}${booking.orNumber ? ` · ${escapeHtml(booking.orNumber)}` : ""}</p>

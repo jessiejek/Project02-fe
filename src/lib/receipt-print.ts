@@ -18,7 +18,7 @@ export function printReceipt(r: ReceiptData): boolean {
     `<h1>Official Receipt</h1>
      <p class="meta">${escapeHtml(r.orNumber ?? "—")}</p>
      <div class="card">
-       <p><strong>Patient:</strong> ${escapeHtml(r.patientName)}</p>
+       <p><strong>Patient:</strong> <strong class="pt">${escapeHtml(r.patientName)}</strong></p>
        <p><strong>Doctor:</strong> ${escapeHtml(r.doctorName)}</p>
        <p><strong>Date:</strong> ${escapeHtml(r.appointmentDate)}</p>
        <p><strong>Amount:</strong> ₱${escapeHtml(String(r.amount))}</p>

@@ -65,7 +65,8 @@ export function printHtml(
       margin: 0 auto;
     }
     .slip .queue { font-size: 28px; font-weight: 700; color: #00685f; margin: 8px 0; }
-    .brand { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #6d7a77; margin-bottom: 12px; }`;
+    .brand { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #6d7a77; margin-bottom: 12px; }
+    .pt { font-size: 18px; font-weight: 700; }`;
 
   //JJQR - AI (2026-12-01) - why: owner: "check page 2 of all pdfs": a long list had the clinic name on page 1 only and cut a record in two. repeatHeader = clinic name and title on every page (a table head repeats), "Page 1 of 3" at the foot, records kept whole.
   const pageCss = opts?.repeatHeader

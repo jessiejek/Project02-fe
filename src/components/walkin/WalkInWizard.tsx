@@ -289,7 +289,7 @@ export function WalkInWizard({ role }: { role: Extract<Role, "staff" | "admin"> 
                     <p class="muted">${escapeHtml(ticket.clinic_address)}</p>
                     <div class="queue">${escapeHtml(ticket.queue_number)}</div>
                     ${ticket.is_priority ? `<p><strong>PRIORITY LANE · Senior / PWD</strong></p>` : ""}
-                    <p><strong>${escapeHtml(ticket.patient_name)}</strong> (${escapeHtml(ticket.patient_code)})</p>
+                    <p><strong class="pt">${escapeHtml(ticket.patient_name)}</strong> (${escapeHtml(ticket.patient_code)})</p>
                     <p class="muted">${escapeHtml(ticket.doctor_name)}</p>
                     <p class="muted">${escapeHtml(ticket.visit_type === "FollowUp" ? "Follow-up" : "New")} · provisional ₱${ticket.provisional_fee}</p>
                     <p class="muted">${escapeHtml(new Date(ticket.issued_at).toLocaleString())}</p>

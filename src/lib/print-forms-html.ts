@@ -211,6 +211,13 @@ function signatureBlock(doctor: HtmlDoctor): string {
   return '<div class="sig">' + lines.join("") + "</div>";
 }
 
+//JJQR - AI (2026-12-04) - why: owner: "increase font of the patient name" on all printables. Bigger and bold; a long name steps down so it stays on its one line. Mirrored in the desktop's ClinicFormsHtml.
+function patientNameSpan(name: string): string {
+  const size = name.length > 30 ? " pt-xlong" : name.length > 24 ? " pt-long" : "";
+  return '<span class="u grow pt-name' + size + '">' + e(name) + "</span>";
+}
+//JJQR - END
+
 function shellCss(pageSize: string, width: string, height: string): string {
   return `
 @page { size: ${pageSize}; margin: 0; }
@@ -333,6 +340,13 @@ img { display: block; -webkit-print-color-adjust: exact; print-color-adjust: exa
 function a5LetterheadCss(ruleTop: string): string {
   return `
 .lh { height: ${ruleTop}; }
+/* JJQR - AI (2026-12-04) - why: bigger patient name; the two lines that hold it move up a little so the writing line stays where it was */
+.form .pt-name { font-size: 12pt; font-weight: 700; line-height: 1; }
+.form .pt-name.pt-long { font-size: 10pt; }
+.form .pt-name.pt-xlong { font-size: 8.5pt; }
+.form .rx-name { top: 1.715in; }
+.form .mc-certify { top: 2.89in; }
+/* JJQR - END */
 .lh-logo {
   left: 0.32in;
   top: 0.40in;
@@ -655,9 +669,9 @@ export function buildMedicalCertificateHtml(opts: McHtmlOpts): string {
     '<div class="mc-to">To whom it may concern,</div>' +
     '<div class="mc-certify ln"><span>This is to certify that ' +
     titleOpts(opts.patient.sex) +
-    '</span><span class="u grow">' +
-    e(opts.patient.full_name) +
-    "</span></div>" +
+    '</span>' +
+    patientNameSpan(opts.patient.full_name) +
+    "</div>" +
     '<div class="mc-residing ln"><span>residing at</span><span class="u grow">' +
     e(opts.address) +
     "</span></div>" +
@@ -1459,9 +1473,9 @@ export function buildPrescriptionHtml(opts: RxHtmlOpts): string {
     const inner =
       letterheadHtml(opts.origin) +
       '<div class="rule-double"></div>' +
-      '<div class="rx-name"><span>Patient\'s Name:</span><span class="u grow">' +
-      e(opts.patient.full_name) +
-      "</span></div>" +
+      '<div class="rx-name"><span>Patient\'s Name:</span>' +
+      patientNameSpan(opts.patient.full_name) +
+      "</div>" +
       '<div class="rx-age"><span>Age:</span><span class="u age">' +
       e(opts.age) +
       "</span></div>" +
@@ -1805,9 +1819,9 @@ export function buildLabRequestHtml(opts: LabHtmlOpts): string {
   const inner =
     letterheadHtml(opts.origin) +
     '<div class="rule-double"></div>' +
-    '<div class="rx-name"><span>Patient\'s Name:</span><span class="u grow">' +
-    e(opts.patient.full_name) +
-    "</span></div>" +
+    '<div class="rx-name"><span>Patient\'s Name:</span>' +
+    patientNameSpan(opts.patient.full_name) +
+    "</div>" +
     '<div class="rx-age"><span>Age:</span><span class="u age">' +
     e(opts.age) +
     "</span></div>" +
