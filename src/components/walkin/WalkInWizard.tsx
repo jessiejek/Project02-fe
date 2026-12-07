@@ -5,6 +5,7 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { futureDateProblem, lengthProblem, phoneProblem } from "@/lib/validation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation"; //JJQR - AI (Dec 7, 2026) - doctor Start consultation //JJQR - END
 import { AppShell } from "@/components/shell/AppShell";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -21,7 +22,7 @@ import { formatClinicDateShort, formatPeso, orDash } from "@/lib/format";
 import { queryPatients, createPatient, recordPrivacyNoticeShown } from "@/lib/data/patients";
 import { PrivacyNoticeAck } from "@/components/privacy/PrivacyNoticeAck"; //JJQR - AI (Nov 23, 2026) - Data Privacy Act (PH) notice at registration //JJQR - END
 import { clientPage } from "@/lib/data/paging";
-import { checkInWalkIn, type QueueTicket } from "@/lib/data/queue";
+import { checkInWalkIn, updateQueueEntry, type QueueTicket } from "@/lib/data/queue";
 import { cn } from "@/lib/cn";
 import type { Role } from "@/lib/nav-config";
 import { printHtml, escapeHtml } from "@/lib/print";
@@ -69,7 +70,11 @@ function accountStatus(userId: string | null, isGuest: boolean): PatientRow["acc
   return isGuest ? "NoAccount" : "AccountUnknown";
 }
 
-export function WalkInWizard({ role }: { role: Extract<Role, "staff" | "admin"> }) {
+//JJQR - AI (Dec 7, 2026) - why: the doctor web had no "New walk-in consult" (the desktop has one); the doctor can now check a walk-in in and start the consultation
+export function WalkInWizard({ role }: { role: Extract<Role, "staff" | "admin" | "doctor"> }) {
+//JJQR - END
+  const router = useRouter(); //JJQR - AI (Dec 7, 2026) //JJQR - END
+  const [startingConsult, setStartingConsult] = useState(false); //JJQR - AI (Dec 7, 2026) - doctor Start consultation in flight //JJQR - END
   const [step, setStep] = useState<1 | 2 | "done">(1);
   const [loading, setLoading] = useState(true);
   const [patientSearch, setPatientSearch] = useState("");
@@ -242,8 +247,8 @@ export function WalkInWizard({ role }: { role: Extract<Role, "staff" | "admin"> 
 
   const header = (
     <PageHeader
-      title="Walk-in check-in"
-      description="Find the patient (or register them), confirm the visit, and hand them a queue number."
+      title={role === "doctor" ? "New walk-in consult" : "Walk-in check-in"} //JJQR - AI (Dec 7, 2026) - same title as the desktop doctor page //JJQR - END
+      description={role === "doctor" ? "Find the patient (or register them), confirm the visit, then start the consultation." : "Find the patient (or register them), confirm the visit, and hand them a queue number."}
     />
   );
 
@@ -304,9 +309,25 @@ export function WalkInWizard({ role }: { role: Extract<Role, "staff" | "admin"> 
               Next walk-in<Icon name="chevron_right" className="text-[14px]" />
             </Button>
           </div>
-          <Link href={`/${role}/bookings/${ticket.booking_id}`} className="mt-md inline-flex min-h-11 items-center text-label-md font-medium text-primary hover:underline">
-            View booking details
-          </Link>
+          {/*JJQR - AI (Dec 7, 2026) - why: the doctor has no bookings page; her main step after check-in is the consultation, so it is a primary button. It marks the patient In progress (the desktop's queue "call"), then opens the consult; if that call fails the consult still opens. Staff / admin keep "View booking details". */}
+          {role === "doctor" ? (
+            <Button
+              className="mt-md w-full"
+              disabled={startingConsult}
+              onClick={async () => {
+                setStartingConsult(true);
+                try { await updateQueueEntry(null, ticket.booking_id, "call"); } catch { /* the consult page still opens */ }
+                router.push(`/doctor/consultation2/${ticket.booking_id}`);
+              }}
+            >
+              {startingConsult ? "Opening…" : "Start consultation"}<Icon name="arrow_forward" className="text-[14px]" />
+            </Button>
+          ) : (
+            <Link href={`/${role}/bookings/${ticket.booking_id}`} className="mt-md inline-flex min-h-11 items-center text-label-md font-medium text-primary hover:underline">
+              View booking details
+            </Link>
+          )}
+          {/*JJQR - END */}
         </Card>
       </AppShell>
     );
