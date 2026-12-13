@@ -802,7 +802,7 @@ function hasSavedStructured(item: HtmlRxLine): boolean {
   return meal.length > 0 || timing.length > 0 || typeof item.as_needed === "boolean";
 }
 
-function rxRow(item: HtmlRxLine): string {
+function rxRow(item: HtmlRxLine, roomy: boolean): string {
   let meal: "before" | "after" | null;
   let slots: string[];
   let asNeeded: boolean;
@@ -826,6 +826,10 @@ function rxRow(item: HtmlRxLine): string {
   }
   const name = rxDisplayName(item.generic_name, item.dosage);
   const qty = item.quantity;
+  //JJQR - AI (Dec 13, 2026) - why: owner/doctor: a long medicine name must stay on ONE line, the font gets smaller to fit; see rxNameFit
+  const nameFit = rxNameFit(name, qty ?? "", roomy);
+  const nameStyle = nameFit.size === (roomy ? 130 : 105) ? "" : ' style="font-size:' + rxPt(nameFit.size) + '"';
+  //JJQR - END
   const sig = sigFreeText(item);
   const sigClass = "sig-free" + (sig.length > 70 ? " sig-long" : "");
   const indication = item.indication ?? "";
@@ -836,7 +840,7 @@ function rxRow(item: HtmlRxLine): string {
     '<tr class="rx-row">' +
       '<td class="rx-med">' +
         '<div class="rx-med-top">' +
-          '<div class="rx-med-name">' + e(name) + "</div>" +
+          '<div class="rx-med-name"' + nameStyle + ">" + e(name) + "</div>" +
           '<div class="rx-qty"># <span class="u">' + e(qty) + "</span></div>" +
         "</div>" +
         '<div class="rx-sig">' +
@@ -916,6 +920,27 @@ function rxWrapLines(text: string, bold: boolean, size10: number, avail: number)
   return lines;
 }
 
+//JJQR - AI (Dec 13, 2026) - why: owner/doctor ("pwede ni cya magamay... maigo cya in 1 line... moaccommodate ang fontsize sa space bisan taas na name sa tambal"): the medicine name is printed on ONE line; the font shrinks in 0.5pt steps from the normal size (13pt roomy / 10.5pt) to fit the space beside "# qty" (3% spare), never below 7pt; a name longer than that still wraps at 7pt. Names that already fit are unchanged. Mirrored exactly in the desktop's ClinicFormsHtml (golden tests compare the HTML).
+const RX_NAME_MIN = 70; // 7pt, in tenths of a pt (the smallest the name gets; a longer name wraps to 2+ lines at this size)
+
+/** "9.5pt" / "10pt" from tenths of a pt (the same text the desktop writes). */
+function rxPt(size10: number): string {
+  return Math.floor(size10 / 10) + (size10 % 10 ? "." + (size10 % 10) : "") + "pt";
+}
+
+/** The font size (tenths of a pt) that puts the medicine name on one line, and how many lines it takes at that size. */
+function rxNameFit(name: string, qty: string, roomy: boolean): { size: number; lines: number } {
+  const base = roomy ? 130 : 105;
+  const inner = roomy ? 1976000 : 1992000;
+  const qtyU = rxTextW(qty, true, base) + 15000;
+  const avail = inner - 45000 - rxTextW("# ", true, base) - (qtyU > 288000 ? qtyU : 288000);
+  for (let size = base; size >= RX_NAME_MIN; size -= 5) {
+    if (rxTextW(name, true, size) * 100 <= avail * 97) return { size, lines: 1 };
+  }
+  return { size: RX_NAME_MIN, lines: rxWrapLines(name, true, RX_NAME_MIN, avail) };
+}
+//JJQR - END
+
 function rxRowHeight(item: HtmlRxLine, roomy: boolean): number {
   const name = rxDisplayName(item.generic_name, item.dosage);
   const qty = item.quantity ?? "";
@@ -927,12 +952,10 @@ function rxRowHeight(item: HtmlRxLine, roomy: boolean): number {
   const mealSize = roomy ? 95 : 80;
   const indSize = roomy ? 95 : 85;
   const inner = roomy ? 1976000 : 1992000; // the medicine cell inside its padding (2.745in / 2.766in)
-  const qtyU = rxTextW(qty, true, nameSize) + 15000;
-  const nameAvail = inner - 45000 - rxTextW("# ", true, nameSize) - (qtyU > 288000 ? qtyU : 288000);
   const mealW = (rxTextW("before/", true, mealSize) + rxTextW(" ", false, mealSize) + rxTextW("after", true, mealSize)) + 52500;
   const sigAvail = inner - rxTextW("Sig.", true, labelSize) - 90000 - mealW;
   const indAvail = roomy ? 572000 : 587000;
-  const nameLines = rxWrapLines(name, true, nameSize, nameAvail);
+  const nameLines = rxNameFit(name, qty, roomy).lines; //JJQR - AI (Dec 13, 2026) - one line when the font shrinks to fit //JJQR - END
   const sigLines = rxWrapLines(sig, false, sigSize, sigAvail);
   const indLines = rxWrapLines(item.indication ?? "", false, indSize, indAvail);
   // line heights from the CSS; the fixed parts were fitted on 800 rendered rows per size
@@ -1468,7 +1491,7 @@ export function buildPrescriptionHtml(opts: RxHtmlOpts): string {
   for (let p = 0; p < pages.length; p++) {
     const rows: string[] = [];
     for (let i = 0; i < pages[p].length; i++) {
-      rows.push(rxRow(pages[p][i]));
+      rows.push(rxRow(pages[p][i], layout.roomy));
     }
     const inner =
       letterheadHtml(opts.origin) +
