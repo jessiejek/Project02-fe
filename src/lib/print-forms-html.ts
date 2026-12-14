@@ -1147,6 +1147,16 @@ function wrapText(text: string, avail: number, size10: number): string[] {
   return out;
 }
 
+//JJQR - AI (2026-12-14) - why: the first diagnosis line shares its row with the label, so it wraps in the room left after the label (label width + its 0.08in padding); the rest wraps at the full width
+const DX_LBL_PAD = 57600; // 0.08in in 1/10000 pt
+function wrapAfterLabel(text: string, label: string): string[] {
+  const first = wrapText(text, DX_W - rxTextW(label, false, DX_SIZE) - DX_LBL_PAD, DX_SIZE);
+  if (first.length < 2) return first;
+  const rest = text.replace(/\s+/g, " ").slice(first[0].length).trim();
+  return [first[0]].concat(rest ? wrapText(rest, DX_W, DX_SIZE) : []);
+}
+//JJQR - END
+
 function dxInches(mils: number): string {
   const r = mils % 1000;
   return Math.floor(mils / 1000) + "." + (r < 10 ? "00" : r < 100 ? "0" : "") + r + "in";
@@ -1165,7 +1175,8 @@ function writeVars(lh: number, n: number): string {
 }
 
 //JJQR - AI (2026-12-01) - why: owner: "1 line after sa DIAGNOSIS ug recommendation ang input": the label has the first ruled line to itself and the text starts on the next one; same block for Diagnosis and Recommendations.
-function writeBlock(cls: string, label: string, n: number, style: string, lines: string[]): string {
+//JJQR - AI (2026-12-14) - why: owner: Diagnosis text starts right after "Diagnosis/ Impressions:" on the same line instead of going down (inline = true for the Diagnosis block only; Recommendations unchanged)
+function writeBlock(cls: string, label: string, n: number, style: string, lines: string[], inline = false): string {
   let rules = "";
   for (let i = 0; i < n; i++) rules += '<div class="wl"></div>';
   const body: string[] = [];
@@ -1174,7 +1185,7 @@ function writeBlock(cls: string, label: string, n: number, style: string, lines:
     '<div class="write ' + cls + '"' + (style ? ' style="' + style + '"' : "") + '><div class="write-lines">' + rules + "</div>" +
     '<div class="write-text">' +
     '<span class="write-lbl">' + label + "</span>" +
-    (body.length ? "<br>" + body.join("<br>") : "") +
+    (body.length ? (inline ? " " + body[0] + (body.length > 1 ? "<br>" + body.slice(1).join("<br>") : "") : "<br>" + body.join("<br>")) : "") +
     "</div></div>"
   );
 }
@@ -1188,17 +1199,17 @@ interface McSheet { dx: string; rec: string; discTop: number | null }
 function mcSheets(opts: McHtmlOpts, shift: number, exceptionText: string): { sheets: McSheet[]; purpose: string } {
   const dxItems = writeItems(opts.diagnosis, opts.diagnosisLayout ?? "lines");
   const recItems = writeItems(opts.recommendations, opts.recommendationsLayout ?? diagnosisLayoutFromText(opts.recommendations));
-  const flat = (items: string[]): string[] => {
+  const flat = (items: string[], label = ""): string[] => {
     const out: string[] = [];
     for (let i = 0; i < items.length; i++) {
-      const w = wrapText(items[i], DX_W, DX_SIZE);
+      const w = i === 0 && label ? wrapAfterLabel(items[i], label) : wrapText(items[i], DX_W, DX_SIZE); //JJQR - AI (2026-12-14) - why: first diagnosis line sits beside the label //JJQR - END
       for (let k = 0; k < w.length; k++) out.push(w[k]);
     }
     return out;
   };
-  const dx = flat(dxItems);
+  const dx = flat(dxItems, DX_LABEL + ":"); //JJQR - AI (2026-12-14) - why: diagnosis text starts after the label //JJQR - END
   const rec = flat(recItems);
-  const nd = Math.max(DX_LINES, 1 + dx.length);
+  const nd = Math.max(DX_LINES, dx.length); //JJQR - AI (2026-12-14) - why: the first diagnosis line shares the label's row //JJQR - END
   const nr = Math.max(DX_LINES, 1 + rec.length);
 
   const p = exceptionText ? wrapText(exceptionText.replace(/\s+/g, " "), DX_W, DX_SIZE).length : 0;
@@ -1216,7 +1227,7 @@ function mcSheets(opts: McHtmlOpts, shift: number, exceptionText: string): { she
   const discMax = 7200 - discH; // just above "Please come back on" (7.27in)
   if (nd === DX_LINES && nr === DX_LINES && !pLong && 5900 + shift <= discMax + 70) {
     return {
-      sheets: [{ dx: writeBlock("mc-diag", DX_LABEL + ":", nd, "", dxItems), rec: writeBlock("mc-rec", REC_LABEL + ":", nr, "", recItems), discTop: null }],
+      sheets: [{ dx: writeBlock("mc-diag", DX_LABEL + ":", nd, "", dxItems, true), rec: writeBlock("mc-rec", REC_LABEL + ":", nr, "", recItems), discTop: null }],
       purpose,
     };
   }
@@ -1229,7 +1240,7 @@ function mcSheets(opts: McHtmlOpts, shift: number, exceptionText: string): { she
     const recTop = top + lh * nd + gap;
     return {
       sheets: [{
-        dx: writeBlock("mc-diag", DX_LABEL + ":", nd, "top:" + dxInches(top) + ";" + writeVars(lh, nd), dxItems),
+        dx: writeBlock("mc-diag", DX_LABEL + ":", nd, "top:" + dxInches(top) + ";" + writeVars(lh, nd), dxItems, true),
         rec: writeBlock("mc-rec", REC_LABEL + ":", nr, "top:" + dxInches(recTop) + ";" + writeVars(lh, nr), recItems),
         discTop: discTop(recTop + lh * nr),
       }],
@@ -1248,11 +1259,15 @@ function mcSheets(opts: McHtmlOpts, shift: number, exceptionText: string): { she
     let at = top;
     const sheet: McSheet = { dx: "", rec: "", discTop: null };
     if (sheets.length === 0 || di < dx.length) {
-      const take = Math.min(dx.length - di, room - 1);
-      sheet.dx = writeBlock("mc-diag", DX_LABEL + (sheets.length ? " (continued):" : ":"), 1 + take, "top:" + dxInches(at) + ";" + writeVars(pageLh, 1 + take), dx.slice(di, di + take));
+      const first = sheets.length === 0; //JJQR - AI (2026-12-14) - why: on the first sheet the first diagnosis line shares the label's row; "(continued)" pages keep the label on its own row
+      const lead = first ? 0 : 1;
+      const take = Math.min(dx.length - di, room - lead);
+      const rows = Math.max(1, lead + take);
+      sheet.dx = writeBlock("mc-diag", DX_LABEL + (sheets.length ? " (continued):" : ":"), rows, "top:" + dxInches(at) + ";" + writeVars(pageLh, rows), dx.slice(di, di + take), first);
       di += take;
-      room -= 1 + take;
-      at += pageLh * (1 + take) + 170;
+      room -= rows;
+      at += pageLh * rows + 170;
+      //JJQR - END
     }
     if (di >= dx.length && (!recStarted || ri < rec.length) && room >= (rec.length ? 2 : 1)) {
       const take = Math.min(rec.length - ri, room - 1);
